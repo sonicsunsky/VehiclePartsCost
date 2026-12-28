@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>车算通 · 油车与新能源保养、换件、钣喷与出险费用计算器（4S店 vs 修理厂）</title>
+  <meta
+    name="description"
+    content="透明对比不同品牌燃油车、纯电与混动增程车型在4S店与修理厂的定期小保养/大保养、换轮胎轮毂与故障换件、漆面剐蹭钣金修复及出险后3年保费增长决策费用计算工具。"
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231E3A5F'/%3E%3Cpath d='M7 21h18v-6l-2.6-6A2.2 2.2 0 0 0 20.3 7.5h-8.6A2.2 2.2 0 0 0 9.6 9L7 15v6Z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3Ccircle cx='10.5' cy='21.5' r='2' fill='%23fff'/%3E%3Ccircle cx='21.5' cy='21.5' r='2' fill='%23fff'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/base.css" />
+  <link rel="stylesheet" href="./styles/components.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="app-container header-inner">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 17h14v-5l-2.2-5.2A2 2 0 0 0 15 5.5H9a2 2 0 0 0-1.8 1.3L5 12v5Z" />
+            <circle cx="7.5" cy="17.5" r="1.8" />
+            <circle cx="16.5" cy="17.5" r="1.8" />
+            <path d="M5 12h14" />
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <h1>车算通 · 汽车保养维修与出险费用计算器</h1>
+          <p>覆盖主流燃油 / 纯电 / 混动增程车型 · 4S店与修理厂透明公式对比</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="city-segment" id="city-tier-selector" role="group" aria-label="城市消费档次"></div>
+        <button type="button" class="btn btn-sm" id="toggle-formulas-btn" title="显示或隐藏每项费用的详细计算公式">
+          显示详细算式：开
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-container main-content">
+    <!-- 车辆档案选择面板 -->
+    <section class="vehicle-selector-panel" aria-label="选择车型">
+      <div class="vehicle-bar-top">
+        <div class="selected-vehicle-headline">
+          <span class="selected-vehicle-name" id="selected-vehicle-name">加载中...</span>
+          <span class="badge" id="selected-vehicle-powertrain"></span>
+          <div class="vehicle-specs-strip" id="selected-vehicle-specs"></div>
+        </div>
+        <button type="button" class="btn btn-sm" id="toggle-picker-btn" aria-expanded="true">
+          收起车型库
+        </button>
+      </div>
+
+      <div class="vehicle-picker-body" id="vehicle-picker-body">
+        <div class="picker-toolbar">
+          <div class="search-input-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              id="vehicle-search-input"
+              class="text-input"
+              placeholder="搜索品牌或车型，如 奔驰、比亚迪、Model Y、凯美瑞..."
+              autocomplete="off"
+            />
+          </div>
+          <div class="powertrain-filters" id="powertrain-filter-bar" role="group" aria-label="动力类型筛选"></div>
+        </div>
+
+        <div class="vehicle-grid" id="vehicle-grid"></div>
+      </div>
+
+      <div class="warranty-banner" id="vehicle-warranty-note"></div>
+    </section>
+
+    <!-- 主工作区：左侧计算器 + 右侧常驻总费用清单 -->
+    <div class="workspace-grid">
+      <div class="workspace-main">
+        <nav class="tabs-bar" id="scenario-tabs" aria-label="计算场景切换">
+          <button type="button" class="tab-btn active" data-tab="maintenance" id="tab-maintenance">
+            <span>定期保养</span>
+            <span class="tab-btn-sub">小保 / 大保 / 按里程</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="parts" id="tab-parts">
+            <span>故障与换件</span>
+            <span class="tab-btn-sub">轮胎 / 轮毂 / 大灯 / 三电</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="paint" id="tab-paint">
+            <span>漆面与钣金</span>
+            <span class="tab-btn-sub">车身点选 / 划痕分级</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="insurance" id="tab-insurance">
+            <span>出险保费计算</span>
+            <span class="tab-btn-sub">NCD涨价 / 自费vs出险</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="compare" id="tab-compare">
+            <span>油电养车对比</span>
+            <span class="tab-btn-sub">3年6万公里全周期</span>
+          </button>
+        </nav>
+
+        <div id="module-container"></div>
+      </div>
+
+      <!-- 右侧：实时汇总费用清单 -->
+      <aside class="summary-panel" id="summary-panel" aria-label="费用汇总清单">
+        <div class="print-only-header" id="print-only-header"></div>
+
+        <div class="summary-header">
+          <div>
+            <h2>当前费用汇总单</h2>
+            <span class="field-hint" id="summary-count-label">已加入 0 项</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-xs" id="clear-cart-btn">清空</button>
+        </div>
+
+        <div class="summary-totals-grid">
+          <div class="summary-total-box dealer">
+            <div class="summary-total-label">4S店 / 官方售后</div>
+            <div class="summary-total-val num" id="summary-total-4s">¥0</div>
+          </div>
+          <div class="summary-total-box shop">
+            <div class="summary-total-label">修理厂 / 连锁养车</div>
+            <div class="summary-total-val num" id="summary-total-shop">¥0</div>
+          </div>
+        </div>
+
+        <div class="summary-savings-strip" id="summary-savings-strip">
+          <span>修理厂预计最多可省</span>
+          <span class="num" id="summary-total-savings">¥0 (0%)</span>
+        </div>
+
+        <div class="summary-list" id="summary-list"></div>
+
+        <div class="summary-actions">
+          <button type="button" class="btn btn-primary" id="sync-to-insurance-btn">
+            带入「出险 vs 自费」决策计算
+          </button>
+          <div class="summary-actions-row">
+            <button type="button" class="btn btn-sm" id="copy-quote-btn">复制文字报价单</button>
+            <button type="button" class="btn btn-sm" id="print-quote-btn">打印 / 存PDF</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- 移动端底部快捷汇总栏 -->
+  <div class="mobile-summary-bar" id="mobile-summary-bar">
+    <div>
+      <div class="field-hint">4S <strong class="num" id="mob-4s">¥0</strong> · 修理厂 <strong class="num" id="mob-shop" style="color:var(--shop-ink)">¥0</strong></div>
+      <div class="field-hint" id="mob-count">已选 0 项</div>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" id="scroll-to-summary-btn">查看总清单</button>
+  </div>
+
+  <footer class="site-footer">
+    <div class="app-container footer-inner">
+      <span>车算通 · 汽车保养维修费用透明估算工具（数据基于国内主流市场均值与车险综合改革NCD阶梯模型）</span>
+      <span>注：实际报价可能因地区门店促销、原厂配件批次与具体车况拆检结果有所浮动，仅供参考对比。</span>
+    </div>
+  </footer>
+
+  <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
