@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F4F5F7" />
+  <rect x="48" y="48" width="1104" height="534" rx="24" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+  <rect x="96" y="102" width="76" height="76" rx="18" fill="#1E3A5F" />
+  <path d="M115 152h38v-14l-5.5-13a5 5 0 0 0-4.6-3h-17.8a5 5 0 0 0-4.6 3L115 138v14Z" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" />
+  <circle cx="123" cy="153" r="4" fill="#FFFFFF" />
+  <circle cx="145" cy="153" r="4" fill="#FFFFFF" />
+  <text x="196" y="136" font-family="system-ui, -apple-system, sans-serif" font-size="38" font-weight="800" fill="#111827">车算通 · AutoCost Calc</text>
+  <text x="196" y="176" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="600" fill="#4B5563">Global &amp; Chinese ICE / EV / Hybrid Maintenance &amp; Repair Cost Calculator</text>
+
+  <rect x="96" y="232" width="320" height="156" rx="16" fill="#EFF4FF" stroke="#BFDBFE" stroke-width="2" />
+  <text x="122" y="276" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#1E3A5F">4S店 / Dealership</text>
+  <text x="122" y="324" font-family="system-ui, sans-serif" font-size="34" font-weight="800" fill="#1E3A5F">OEM Parts + Labor</text>
+  <text x="122" y="362" font-family="system-ui, sans-serif" font-size="18" fill="#475569">120 Global &amp; CN Models</text>
+
+  <rect x="440" y="232" width="320" height="156" rx="16" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="2" />
+  <text x="466" y="276" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#0F766E">修理厂 / Indep. Shop</text>
+  <text x="466" y="324" font-family="system-ui, sans-serif" font-size="34" font-weight="800" fill="#0F766E">Save 35% – 60%</text>
+  <text x="466" y="362" font-family="system-ui, sans-serif" font-size="18" fill="#475569">Transparent Formulas</text>
+
+  <rect x="784" y="232" width="320" height="156" rx="16" fill="#FFF7ED" stroke="#FED7AA" stroke-width="2" />
+  <text x="810" y="276" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#C2410C">出险 vs 自费 / Claim</text>
+  <text x="810" y="324" font-family="system-ui, sans-serif" font-size="34" font-weight="800" fill="#C2410C">3-Year NCD Model</text>
+  <text x="810" y="362" font-family="system-ui, sans-serif" font-size="18" fill="#475569">Paint SVG + Tire &amp; EV</text>
+
+  <text x="96" y="470" font-family="system-ui, sans-serif" font-size="24" font-weight="700" fill="#1E3A5F">中英双语 (CN/EN) · 人民币 ¥ / 美元 $ · 定期保养 · 换轮胎轮毂 · 漆面钣喷 · 保费涨幅</text>
+  <text x="96" y="520" font-family="monospace" font-size="22" font-weight="600" fill="#64748B">https://vehicle-parts-cost.cloud.run</text>
+</svg>

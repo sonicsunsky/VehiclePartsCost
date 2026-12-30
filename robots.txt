@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vehicle-parts-cost.cloud.run/sitemap.xml

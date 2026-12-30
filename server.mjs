@@ -13,6 +13,8 @@ const MIME_TYPES = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -21,7 +23,13 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 };
 
-const ALLOWED_ROOT_FILES = new Set(['index.html']);
+const ALLOWED_ROOT_FILES = new Set([
+  'index.html',
+  'robots.txt',
+  'sitemap.xml',
+  'manifest.webmanifest',
+  'og-image.svg'
+]);
 const ALLOWED_PREFIXES = ['styles/', 'data/', 'js/'];
 
 const server = http.createServer(async (req, res) => {

@@ -1,12 +1,17 @@
 /**
- * 车算通 — 前端状态管理、模块渲染与交互控制器
+ * 车算通 / AutoCost Calc — 完整中英双语前端状态管理、币种切换与交互控制器
  */
 
 import {
   CITY_TIERS,
+  ORIGIN_REGIONS,
   POWERTRAIN_META,
   getAllVehicles,
-  getVehicleById
+  getVehicleById,
+  getVehicleDisplayName,
+  getVehicleBrandLabel,
+  getVehicleModelLabel,
+  getVehicleWarrantyNote
 } from '../data/vehicles.js';
 import {
   MILEAGE_MILESTONES,
@@ -25,7 +30,6 @@ import {
   NCD_HISTORY_OPTIONS
 } from '../data/paint_insurance.js';
 import {
-  formatYuan,
   getCityTier,
   calculateMaintenanceItem,
   getRecommendedMaintenanceIds,
@@ -35,22 +39,39 @@ import {
   calculateInsuranceImpact,
   calculateIceVsEvComparison
 } from './calculator.js';
+import {
+  CURRENCIES,
+  UI_STRINGS,
+  detectInitialLang,
+  detectInitialCurrency,
+  convertFromCny,
+  convertToCny,
+  formatMoney,
+  formatPriceTag,
+  pickText,
+  updatePageSeo
+} from './i18n.js';
 import { renderCarSvg } from './carSvg.js';
 
 const ALL_VEHICLES = getAllVehicles();
 
 export class VehicleCostApp {
   constructor() {
+    const initLang = detectInitialLang();
+    const initCurrency = detectInitialCurrency(initLang);
     const defaultVehicle = getVehicleById('toyota-camry');
     const defaultPrem = estimateVehicleBaselinePremium(defaultVehicle, 'no_claim_2');
 
     this.state = {
+      lang: initLang,
+      currency: initCurrency,
       vehicleId: defaultVehicle.id,
       cityTierId: 'tier2',
       showFormulas: true,
       pickerOpen: true,
       vehicleSearch: '',
       powertrainFilter: 'all',
+      originFilter: 'all',
       activeTab: 'maintenance',
 
       // 模块一：定期保养
@@ -70,7 +91,7 @@ export class VehicleCostApp {
       paintSeverity: 'paint_only',
       paintType: defaultVehicle.defaultPaint,
 
-      // 模块四：出险保费计算
+      // 模块四：出险保费计算（内部存储 CNY 基准值，界面按 currency 展示和输入转换）
       insurance: {
         repairCost: 2600,
         currentCommercialPremium: defaultPrem.currentCommercial,
@@ -84,11 +105,10 @@ export class VehicleCostApp {
       // 模块五：油电养车对比
       compareBracket: '20w',
 
-      // 右侧统一费用汇总清单（存储结构化条目，随车型/城市动态重算）
+      // 右侧统一费用汇总清单
       cart: []
     };
 
-    // 默认将初始小保养加入总清单，方便用户开箱即看到完整对比
     this.syncMaintenanceToCart(false);
 
     this.toastTimer = null;
@@ -96,8 +116,42 @@ export class VehicleCostApp {
     this.renderAll();
   }
 
+  get t() {
+    return UI_STRINGS[this.state.lang] || UI_STRINGS.zh;
+  }
+
   getVehicle() {
     return getVehicleById(this.state.vehicleId);
+  }
+
+  fm(cnyAmount) {
+    return formatMoney(cnyAmount, this.state.currency);
+  }
+
+  setLang(newLang) {
+    if (newLang !== 'zh' && newLang !== 'en') return;
+    this.state.lang = newLang;
+    // 切换语言时自动联动默认币种（用户仍可手动单独切币种）
+    this.state.currency = newLang === 'en' ? 'USD' : 'CNY';
+    try {
+      localStorage.setItem('vpc_lang', newLang);
+      localStorage.setItem('vpc_currency', this.state.currency);
+    } catch {
+      // ignore
+    }
+    updatePageSeo(newLang);
+    this.renderAll();
+  }
+
+  setCurrency(newCur) {
+    if (!CURRENCIES[newCur]) return;
+    this.state.currency = newCur;
+    try {
+      localStorage.setItem('vpc_currency', newCur);
+    } catch {
+      // ignore
+    }
+    this.renderAll();
   }
 
   showToast(message) {
@@ -111,7 +165,6 @@ export class VehicleCostApp {
     }, 2600);
   }
 
-  // ===== 静态外层事件绑定 =====
   bindStaticListeners() {
     document.getElementById('toggle-formulas-btn').addEventListener('click', () => {
       this.state.showFormulas = !this.state.showFormulas;
@@ -143,13 +196,13 @@ export class VehicleCostApp {
       this.state.cart = [];
       this.renderSummaryPanel();
       this.renderActiveModule();
-      this.showToast('已清空当前费用汇总单');
+      this.showToast(this.t.toasts.cleared);
     });
 
     document.getElementById('sync-to-insurance-btn').addEventListener('click', () => {
       const totals = this.computeCartTotals();
       if (totals.total4s <= 0) {
-        this.showToast('请先在左侧添加至少一项维修或保养项目');
+        this.showToast(this.t.toasts.needItemForIns);
         return;
       }
       this.state.insurance.repairCost = totals.total4s;
@@ -157,7 +210,7 @@ export class VehicleCostApp {
       this.renderTabs();
       this.renderActiveModule();
       document.getElementById('scenario-tabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      this.showToast(`已将 4S店总计 ${formatYuan(totals.total4s)} 带入出险划算计算`);
+      this.showToast(this.t.toasts.syncedIns(this.fm(totals.total4s)));
     });
 
     document.getElementById('copy-quote-btn').addEventListener('click', () => {
@@ -174,26 +227,22 @@ export class VehicleCostApp {
     });
   }
 
-  // ===== 切换车型时同步适配参数与总单 =====
   selectVehicle(newVehicleId) {
     const vehicle = getVehicleById(newVehicleId);
     this.state.vehicleId = vehicle.id;
     this.state.tireSize = vehicle.tireSize;
     this.state.paintType = vehicle.defaultPaint;
 
-    // 重新按新车型动力类型匹配保养项目
     this.state.selectedMaintIds = getRecommendedMaintenanceIds(
       vehicle,
       this.state.maintPreset,
       this.state.maintMileage
     );
 
-    // 同步保险基准保费
     const prem = estimateVehicleBaselinePremium(vehicle, this.state.insurance.historyId);
     this.state.insurance.currentCommercialPremium = prem.currentCommercial;
     this.state.insurance.autonomyPenaltyPct = prem.defaultAutonomyPenaltyPct;
 
-    // 清理总单中不适用于新动力类型的条目（如切换到纯电后移除机油/火花塞）
     this.state.cart = this.state.cart.filter((entry) => {
       if (entry.type === 'maintenance') {
         const item = MAINTENANCE_ITEMS.find((m) => m.id === entry.refId);
@@ -206,20 +255,16 @@ export class VehicleCostApp {
       return true;
     });
 
-    // 若总单原先只包含保养项且全部因切换动力被清空，自动同步当前推荐保养
-    const hasMaint = this.state.cart.some((c) => c.type === 'maintenance');
-    if (!hasMaint && this.state.cart.length === 0) {
+    if (this.state.cart.length === 0) {
       this.syncMaintenanceToCart(false);
     }
 
     this.renderAll();
-    const ptLabel = POWERTRAIN_META[vehicle.powertrain].label;
-    this.showToast(`已切换车型：${vehicle.fullName}（${ptLabel}），所有价格已重新核算`);
+    const ptLabel = pickText(POWERTRAIN_META[vehicle.powertrain].label, this.state.lang);
+    this.showToast(this.t.toasts.switchedVehicle(getVehicleDisplayName(vehicle, this.state.lang), ptLabel));
   }
 
-  // ===== 总清单操作 =====
   syncMaintenanceToCart(showNotice = true) {
-    // 替换总单中现有的保养类条目
     const others = this.state.cart.filter((c) => c.type !== 'maintenance');
     const maintEntries = this.state.selectedMaintIds.map((id) => ({
       uid: `maint:${id}`,
@@ -229,7 +274,7 @@ export class VehicleCostApp {
     this.state.cart = [...maintEntries, ...others];
     if (showNotice) {
       this.renderSummaryPanel();
-      this.showToast(`已将 ${maintEntries.length} 项定期保养同步到右侧总单`);
+      this.showToast(this.t.toasts.syncedMaint(maintEntries.length));
     }
   }
 
@@ -238,17 +283,15 @@ export class VehicleCostApp {
     const existsIdx = this.state.cart.findIndex((c) => c.uid === uid);
     if (existsIdx >= 0) {
       this.state.cart.splice(existsIdx, 1);
-      this.showToast('已从总单中移除该零部件');
+      this.showToast(this.t.toasts.removedPart);
     } else {
       this.state.cart.push({
         uid,
         type: 'part',
         refId: partId,
-        qty: this.state.partQuantities[partId] || 1,
-        tireGrade: this.state.tireGrade,
-        tireSize: this.state.tireSize
+        qty: this.state.partQuantities[partId] || 1
       });
-      this.showToast('已加入右侧费用总单');
+      this.showToast(this.t.toasts.addedPart);
     }
     this.renderActiveModule();
     this.renderSummaryPanel();
@@ -256,7 +299,7 @@ export class VehicleCostApp {
 
   syncPaintToCart() {
     if (this.state.selectedPaintPanels.length === 0) {
-      this.showToast('请先在车身图上点击至少一个受损部位');
+      this.showToast(this.t.toasts.needPanel);
       return;
     }
     const others = this.state.cart.filter((c) => c.type !== 'paint');
@@ -269,7 +312,7 @@ export class VehicleCostApp {
     });
     this.state.cart = others;
     this.renderSummaryPanel();
-    this.showToast(`已将 ${this.state.selectedPaintPanels.length} 个部位钣喷方案同步到右侧总单`);
+    this.showToast(this.t.toasts.syncedPaint(this.state.selectedPaintPanels.length));
   }
 
   removeCartEntry(uid) {
@@ -280,18 +323,18 @@ export class VehicleCostApp {
 
   computeCartTotals() {
     const vehicle = this.getVehicle();
-    const cityTierId = this.state.cityTierId;
+    const { cityTierId, lang, currency } = this.state;
     const resolved = [];
 
     for (const entry of this.state.cart) {
       if (entry.type === 'maintenance') {
         const item = MAINTENANCE_ITEMS.find((m) => m.id === entry.refId);
         if (!item) continue;
-        const calc = calculateMaintenanceItem(item, vehicle, cityTierId);
+        const calc = calculateMaintenanceItem(item, vehicle, cityTierId, lang, currency);
         resolved.push({
           uid: entry.uid,
-          categoryLabel: '定期保养',
-          title: item.name,
+          categoryLabel: this.t.summary.catMaint,
+          title: calc.name,
           total4s: calc.total4s,
           totalShop: calc.totalShop,
           formula4s: calc.formula4s,
@@ -305,12 +348,14 @@ export class VehicleCostApp {
           qty,
           tireGrade: this.state.tireGrade,
           tireSize: this.state.tireSize,
-          paintType: this.state.paintType
+          paintType: this.state.paintType,
+          lang,
+          currency
         });
         resolved.push({
           uid: entry.uid,
-          categoryLabel: '故障与换件',
-          title: `${part.name.split('（')[0]} ×${calc.qty}${calc.unitLabel}${calc.detailTag ? ` (${calc.detailTag})` : ''}`,
+          categoryLabel: this.t.summary.catParts,
+          title: `${calc.shortName} ×${calc.qty}${calc.unitLabel}${calc.detailTag ? ` (${calc.detailTag})` : ''}`,
           total4s: calc.total4s,
           totalShop: calc.totalShop,
           formula4s: calc.formula4s,
@@ -322,17 +367,22 @@ export class VehicleCostApp {
           severityId: entry.severityId,
           paintTypeId: entry.paintTypeId,
           vehicle,
-          cityTierId
+          cityTierId,
+          lang,
+          currency
         });
-        const panelNames = calc.items.map((i) => i.panelName).join('、');
+        const sep = lang === 'en' ? ', ' : '、';
+        const panelNames = calc.items.map((i) => i.panelName).join(sep);
         resolved.push({
           uid: entry.uid,
-          categoryLabel: '漆面与钣金',
-          title: `${calc.severity.shortLabel}（${calc.panelCount}面：${panelNames}）`,
+          categoryLabel: this.t.summary.catPaint,
+          title: `${pickText(calc.severity.shortLabel, lang)} (${panelNames})`,
           total4s: calc.total4s,
           totalShop: calc.totalShop,
-          formula4s: `${calc.paintType.label} · 合计${calc.totalPanelsWeight}标准面`,
-          formulaShop: `修理厂整面钣喷/抛光基准`
+          formula4s: lang === 'en'
+            ? `${pickText(calc.paintType.label, lang)} · ${calc.totalPanelsWeight} std. panels`
+            : `${pickText(calc.paintType.label, lang)} · 合计${calc.totalPanelsWeight}标准面`,
+          formulaShop: ''
         });
       }
     }
@@ -345,16 +395,44 @@ export class VehicleCostApp {
     return { resolved, total4s, totalShop, savings, savingsPct };
   }
 
-  // ===== 渲染总入口 =====
   renderAll() {
+    updatePageSeo(this.state.lang);
     this.renderHeaderControls();
     this.renderVehicleSelector();
     this.renderTabs();
     this.renderActiveModule();
     this.renderSummaryPanel();
+    this.renderFaqAndFooter();
   }
 
   renderHeaderControls() {
+    const s = this.t;
+    const { lang, currency } = this.state;
+
+    document.getElementById('brand-h1').textContent = s.siteTitle;
+    document.getElementById('brand-sub').textContent = s.siteSubtitle;
+
+    // 语言切换
+    const langWrap = document.getElementById('lang-switcher');
+    langWrap.innerHTML = `
+      <button type="button" class="city-btn ${lang === 'zh' ? 'active' : ''}" data-lang="zh">中文</button>
+      <button type="button" class="city-btn ${lang === 'en' ? 'active' : ''}" data-lang="en">EN</button>
+    `;
+    langWrap.querySelectorAll('[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => this.setLang(btn.dataset.lang));
+    });
+
+    // 币种切换
+    const curWrap = document.getElementById('currency-switcher');
+    curWrap.innerHTML = `
+      <button type="button" class="city-btn ${currency === 'CNY' ? 'active' : ''}" data-cur="CNY">¥ CNY</button>
+      <button type="button" class="city-btn ${currency === 'USD' ? 'active' : ''}" data-cur="USD">$ USD</button>
+    `;
+    curWrap.querySelectorAll('[data-cur]').forEach((btn) => {
+      btn.addEventListener('click', () => this.setCurrency(btn.dataset.cur));
+    });
+
+    // 城市档次
     const cityWrap = document.getElementById('city-tier-selector');
     cityWrap.innerHTML = CITY_TIERS.map(
       (c) => `
@@ -362,8 +440,8 @@ export class VehicleCostApp {
           type="button"
           class="city-btn ${this.state.cityTierId === c.id ? 'active' : ''}"
           data-city="${c.id}"
-          title="${c.sub}（工时系数 ${c.laborFactor}）"
-        >${c.label}</button>
+          title="${pickText(c.sub, lang)} (×${c.laborFactor})"
+        >${pickText(c.label, lang)}</button>
       `
     ).join('');
 
@@ -377,61 +455,76 @@ export class VehicleCostApp {
       });
     });
 
-    const toggleFormulaBtn = document.getElementById('toggle-formulas-btn');
-    toggleFormulaBtn.textContent = `显示详细算式：${this.state.showFormulas ? '开' : '关'}`;
+    document.getElementById('toggle-formulas-btn').textContent = this.state.showFormulas
+      ? s.toggleFormulasOn
+      : s.toggleFormulasOff;
   }
 
   renderVehicleSelector() {
     const v = this.getVehicle();
+    const { lang, currency } = this.state;
+    const s = this.t;
     const pt = POWERTRAIN_META[v.powertrain];
     const city = getCityTier(this.state.cityTierId);
 
-    document.getElementById('selected-vehicle-name').textContent = v.fullName;
+    document.getElementById('selected-vehicle-name').textContent = getVehicleDisplayName(v, lang);
 
     const ptBadge = document.getElementById('selected-vehicle-powertrain');
     ptBadge.className = `badge ${pt.badgeClass}`;
-    ptBadge.textContent = pt.label;
+    ptBadge.textContent = pickText(pt.label, lang);
 
     const labor4s = Math.round(v.laborRate4s * city.laborFactor);
     const laborShop = Math.round(v.laborRateShop * city.laborFactor);
 
     document.getElementById('selected-vehicle-specs').innerHTML = `
-      <span class="spec-pill">参考价 <strong class="num">${v.priceWan}万</strong></span>
-      <span class="spec-pill">4S工时 <strong class="num">¥${labor4s}/时</strong></span>
-      <span class="spec-pill">修理厂工时 <strong class="num">¥${laborShop}/时</strong></span>
-      <span class="spec-pill">原厂胎 <strong class="num">${v.tireSize}寸</strong></span>
-      ${v.oilLiters > 0 ? `<span class="spec-pill">机油量 <strong class="num">${v.oilLiters}L</strong></span>` : `<span class="spec-pill">无发动机机油</span>`}
+      <span class="spec-pill">${s.specPrice} <strong class="num">${formatPriceTag(v.priceWan, lang, currency)}</strong></span>
+      <span class="spec-pill">${s.specLabor4s} <strong class="num">${this.fm(labor4s)}${s.perHour}</strong></span>
+      <span class="spec-pill">${s.specLaborShop} <strong class="num">${this.fm(laborShop)}${s.perHour}</strong></span>
+      <span class="spec-pill">${s.specTire} <strong class="num">${v.tireSize}${s.inchUnit}</strong></span>
+      ${v.oilLiters > 0 ? `<span class="spec-pill">${s.specOil} <strong class="num">${v.oilLiters}L</strong></span>` : `<span class="spec-pill">${s.specNoOil}</span>`}
     `;
 
     const pickerBody = document.getElementById('vehicle-picker-body');
     const toggleBtn = document.getElementById('toggle-picker-btn');
     pickerBody.classList.toggle('collapsed', !this.state.pickerOpen);
-    toggleBtn.textContent = this.state.pickerOpen ? '收起车型库' : '切换品牌 / 车型';
+    toggleBtn.textContent = this.state.pickerOpen ? s.togglePickerCollapse : s.togglePickerExpand;
     toggleBtn.setAttribute('aria-expanded', String(this.state.pickerOpen));
 
-    // 动力类型筛选按钮
-    const filterBar = document.getElementById('powertrain-filter-bar');
-    const filterDefs = [
-      { id: 'all', label: `全部 (${ALL_VEHICLES.length})` },
-      { id: 'ice', label: '燃油车' },
-      { id: 'bev', label: '纯电动' },
-      { id: 'phev', label: '混动 / 增程' }
+    const searchEl = document.getElementById('vehicle-search-input');
+    searchEl.placeholder = s.searchVehiclePlaceholder;
+
+    // 动力类型筛选
+    const ptBar = document.getElementById('powertrain-filter-bar');
+    const ptDefs = [
+      { id: 'all', label: `${s.allPowertrains} (${ALL_VEHICLES.length})` },
+      { id: 'ice', label: pickText(POWERTRAIN_META.ice.label, lang) },
+      { id: 'bev', label: pickText(POWERTRAIN_META.bev.label, lang) },
+      { id: 'phev', label: pickText(POWERTRAIN_META.phev.label, lang) }
     ];
-    filterBar.innerHTML = filterDefs
+    ptBar.innerHTML = ptDefs
       .map(
         (f) => `
-        <button
-          type="button"
-          class="filter-chip ${this.state.powertrainFilter === f.id ? 'active' : ''}"
-          data-pt="${f.id}"
-        >${f.label}</button>
+        <button type="button" class="filter-chip ${this.state.powertrainFilter === f.id ? 'active' : ''}" data-pt="${f.id}">${f.label}</button>
       `
       )
       .join('');
-
-    filterBar.querySelectorAll('.filter-chip').forEach((btn) => {
+    ptBar.querySelectorAll('.filter-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.state.powertrainFilter = btn.dataset.pt;
+        this.renderVehicleSelector();
+      });
+    });
+
+    // 车系地区筛选（国内外全覆盖）
+    const originBar = document.getElementById('origin-filter-bar');
+    originBar.innerHTML = ORIGIN_REGIONS.map(
+      (o) => `
+      <button type="button" class="filter-chip filter-chip-sm ${this.state.originFilter === o.id ? 'active' : ''}" data-origin="${o.id}">${pickText(o.label, lang)}</button>
+    `
+    ).join('');
+    originBar.querySelectorAll('[data-origin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.state.originFilter = btn.dataset.origin;
         this.renderVehicleSelector();
       });
     });
@@ -439,28 +532,38 @@ export class VehicleCostApp {
     this.renderVehicleGrid();
 
     document.getElementById('vehicle-warranty-note').innerHTML = `
-      <strong>养车提示：</strong>
-      <span>${v.warrantyNote}</span>
+      <strong>${s.warrantyTipTitle}</strong>
+      <span>${getVehicleWarrantyNote(v, lang)}</span>
     `;
   }
 
   renderVehicleGrid() {
+    const { lang, currency } = this.state;
+    const s = this.t;
     const q = this.state.vehicleSearch.toLowerCase();
     const ptFilter = this.state.powertrainFilter;
+    const originFilter = this.state.originFilter;
 
     const filtered = ALL_VEHICLES.filter((v) => {
       if (ptFilter !== 'all' && v.powertrain !== ptFilter) return false;
+      if (originFilter !== 'all' && v.origin !== originFilter) return false;
       if (!q) return true;
       return (
-        v.fullName.toLowerCase().includes(q) ||
+        v.fullNameZh.toLowerCase().includes(q) ||
+        v.fullNameEn.toLowerCase().includes(q) ||
+        v.brandName.toLowerCase().includes(q) ||
         v.brandEn.toLowerCase().includes(q) ||
-        POWERTRAIN_META[v.powertrain].label.includes(q)
+        v.name.toLowerCase().includes(q) ||
+        v.nameEn.toLowerCase().includes(q)
       );
     });
 
+    const countEl = document.getElementById('vehicle-match-count');
+    if (countEl) countEl.textContent = s.modelsCount(filtered.length);
+
     const grid = document.getElementById('vehicle-grid');
     if (filtered.length === 0) {
-      grid.innerHTML = `<div class="summary-empty" style="grid-column:1/-1;">未找到匹配「${this.escapeHtml(this.state.vehicleSearch)}」的车型，可尝试搜索品牌名如 丰田、比亚迪、奔驰、特斯拉。</div>`;
+      grid.innerHTML = `<div class="summary-empty" style="grid-column:1/-1;">${s.noVehicleMatch(this.escapeHtml(this.state.vehicleSearch))}</div>`;
       return;
     }
 
@@ -471,26 +574,32 @@ export class VehicleCostApp {
         return `
           <button type="button" class="vehicle-option ${selected}" data-vehicle-id="${v.id}">
             <div class="vehicle-option-top">
-              <span class="vehicle-option-brand">${v.brandName}</span>
-              <span class="badge ${pt.badgeClass}">${pt.shortLabel}</span>
+              <span class="vehicle-option-brand">${getVehicleBrandLabel(v, lang)}</span>
+              <span class="badge ${pt.badgeClass}">${pickText(pt.shortLabel, lang)}</span>
             </div>
-            <div class="vehicle-option-model">${v.name}</div>
-            <div class="vehicle-option-meta num">约 ${v.priceWan}万 · 4S单面漆 ¥${v.paintPanel4s}</div>
+            <div class="vehicle-option-model">${getVehicleModelLabel(v, lang)}</div>
+            <div class="vehicle-option-meta num">${formatPriceTag(v.priceWan, lang, currency)} · ${s.paintBaseLabel} ${this.fm(v.paintPanel4s)}</div>
           </button>
         `;
       })
       .join('');
 
     grid.querySelectorAll('.vehicle-option').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.selectVehicle(btn.dataset.vehicleId);
-      });
+      btn.addEventListener('click', () => this.selectVehicle(btn.dataset.vehicleId));
     });
   }
 
   renderTabs() {
+    const tabsText = this.t.tabs;
     document.querySelectorAll('#scenario-tabs .tab-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === this.state.activeTab);
+      const key = btn.dataset.tab;
+      btn.classList.toggle('active', key === this.state.activeTab);
+      if (tabsText[key]) {
+        btn.innerHTML = `
+          <span>${tabsText[key].title}</span>
+          <span class="tab-btn-sub">${tabsText[key].sub}</span>
+        `;
+      }
     });
   }
 
@@ -520,13 +629,16 @@ export class VehicleCostApp {
   // ===== 模块一：定期保养 =====
   renderMaintenanceModule(container) {
     const vehicle = this.getVehicle();
-    const pt = POWERTRAIN_META[vehicle.powertrain];
+    const { lang, currency, cityTierId } = this.state;
+    const m = this.t.maint;
+    const ptLabel = pickText(POWERTRAIN_META[vehicle.powertrain].label, lang);
+
     const applicableItems = MAINTENANCE_ITEMS.filter((i) =>
       i.powertrains.includes(vehicle.powertrain)
     );
 
     const rows = applicableItems.map((item) => {
-      const calc = calculateMaintenanceItem(item, vehicle, this.state.cityTierId);
+      const calc = calculateMaintenanceItem(item, vehicle, cityTierId, lang, currency);
       const checked = this.state.selectedMaintIds.includes(item.id);
       return { item, calc, checked };
     });
@@ -537,21 +649,22 @@ export class VehicleCostApp {
     const sumSave = Math.max(0, sum4s - sumShop);
     const savePct = sum4s > 0 ? Math.round((sumSave / sum4s) * 100) : 0;
 
+    const descText =
+      vehicle.powertrain === 'bev'
+        ? m.descBev
+        : vehicle.powertrain === 'phev'
+          ? m.descPhev
+          : m.descIce;
+
     container.innerHTML = `
       <section class="module-card">
         <div class="module-header">
           <div>
-            <h2>定期保养费用明细（${vehicle.fullName} · ${pt.label}）</h2>
-            <p>${
-              vehicle.powertrain === 'bev'
-                ? '纯电车型无需更换机油、机滤与火花塞，保养主要围绕三电检查、空调滤芯、刹车油与减速器油。'
-                : vehicle.powertrain === 'phev'
-                  ? '混动/增程车型需同时关注发动机定期换油保养与三电系统检查。'
-                  : '可按小保养/大保养快捷勾选，或直接选择当前公里数智能匹配该里程必换项。'
-            }</p>
+            <h2>${m.heading(getVehicleDisplayName(vehicle, lang), ptLabel)}</h2>
+            <p>${descText}</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-sync-maint">
-            同步已选 ${selectedRows.length} 项到右侧总单
+            ${m.syncBtn(selectedRows.length)}
           </button>
         </div>
 
@@ -560,42 +673,42 @@ export class VehicleCostApp {
             ${MAINTENANCE_PRESETS.map(
               (p) => `
               <button type="button" class="preset-btn ${this.state.maintPreset === p.id ? 'active' : ''}" data-preset="${p.id}">
-                <span class="preset-title">${p.label}</span>
-                <span class="preset-desc">${p.desc}</span>
+                <span class="preset-title">${pickText(p.label, lang)}</span>
+                <span class="preset-desc">${pickText(p.desc, lang)}</span>
               </button>
             `
             ).join('')}
           </div>
 
           <div class="mileage-strip">
-            <span class="mileage-label">当前行驶里程：</span>
+            <span class="mileage-label">${m.mileageLabel}</span>
             ${MILEAGE_MILESTONES.map(
-              (m) => `
+              (ms) => `
               <button
                 type="button"
-                class="mileage-pill ${this.state.maintPreset === 'mileage' && this.state.maintMileage === m.km ? 'active' : ''}"
-                data-km="${m.km}"
-                title="${m.tag}"
-              >${m.label}</button>
+                class="mileage-pill ${this.state.maintPreset === 'mileage' && this.state.maintMileage === ms.km ? 'active' : ''}"
+                data-km="${ms.km}"
+                title="${pickText(ms.tag, lang)}"
+              >${pickText(ms.label, lang)}</button>
             `
             ).join('')}
           </div>
 
           <div class="module-kpi-strip">
             <div class="kpi-box kpi-dealer">
-              <div class="kpi-label"><span>4S店 / 官方售后合计</span><span class="badge badge-dealer">原厂件+4S工时</span></div>
-              <div class="kpi-value num">${formatYuan(sum4s)}</div>
-              <div class="kpi-sub">配件 ${formatYuan(selectedRows.reduce((s, r) => s + r.calc.part4s, 0))} + 工时 ${formatYuan(selectedRows.reduce((s, r) => s + r.calc.labor4s, 0))}</div>
+              <div class="kpi-label"><span>${m.kpiDealer}</span><span class="badge badge-dealer">${m.kpiDealerBadge}</span></div>
+              <div class="kpi-value num">${this.fm(sum4s)}</div>
+              <div class="kpi-sub">${m.kpiPartsLabor(this.fm(selectedRows.reduce((s, r) => s + r.calc.part4s, 0)), this.fm(selectedRows.reduce((s, r) => s + r.calc.labor4s, 0)))}</div>
             </div>
             <div class="kpi-box kpi-shop">
-              <div class="kpi-label"><span>修理厂 / 连锁养车合计</span><span class="badge badge-shop">大牌配套件</span></div>
-              <div class="kpi-value num">${formatYuan(sumShop)}</div>
-              <div class="kpi-sub">配件 ${formatYuan(selectedRows.reduce((s, r) => s + r.calc.partShop, 0))} + 工时 ${formatYuan(selectedRows.reduce((s, r) => s + r.calc.laborShop, 0))}</div>
+              <div class="kpi-label"><span>${m.kpiShop}</span><span class="badge badge-shop">${m.kpiShopBadge}</span></div>
+              <div class="kpi-value num">${this.fm(sumShop)}</div>
+              <div class="kpi-sub">${m.kpiPartsLabor(this.fm(selectedRows.reduce((s, r) => s + r.calc.partShop, 0)), this.fm(selectedRows.reduce((s, r) => s + r.calc.laborShop, 0)))}</div>
             </div>
             <div class="kpi-box">
-              <div class="kpi-label"><span>选择修理厂预计节省</span></div>
-              <div class="kpi-value num" style="color:var(--shop-ink)">${formatYuan(sumSave)}</div>
-              <div class="kpi-sub">较 4S店 便宜约 <strong>${savePct}%</strong> · 已勾选 ${selectedRows.length} 项</div>
+              <div class="kpi-label"><span>${m.kpiSave}</span></div>
+              <div class="kpi-value num" style="color:var(--shop-ink)">${this.fm(sumSave)}</div>
+              <div class="kpi-sub">${m.kpiSaveSub(savePct, selectedRows.length)}</div>
             </div>
           </div>
 
@@ -603,12 +716,12 @@ export class VehicleCostApp {
             <table class="cost-table">
               <thead>
                 <tr>
-                  <th style="width:36px;">选</th>
-                  <th>保养项目与计算公式</th>
-                  <th>建议周期</th>
-                  <th class="num-col">4S店预估</th>
-                  <th class="num-col">修理厂预估</th>
-                  <th class="num-col">差价</th>
+                  <th style="width:36px;">${m.colCheck}</th>
+                  <th>${m.colItem}</th>
+                  <th>${m.colInterval}</th>
+                  <th class="num-col">${m.colDealer}</th>
+                  <th class="num-col">${m.colShop}</th>
+                  <th class="num-col">${m.colDiff}</th>
                 </tr>
               </thead>
               <tbody>
@@ -617,42 +730,36 @@ export class VehicleCostApp {
                     ({ item, calc, checked }) => `
                   <tr class="${checked ? 'row-selected' : ''}">
                     <td>
-                      <input
-                        type="checkbox"
-                        class="row-check maint-item-check"
-                        data-maint-id="${item.id}"
-                        ${checked ? 'checked' : ''}
-                        aria-label="勾选${item.name}"
-                      />
+                      <input type="checkbox" class="row-check maint-item-check" data-maint-id="${item.id}" ${checked ? 'checked' : ''} aria-label="${calc.name}" />
                     </td>
                     <td class="item-name-cell">
                       <div class="item-title">
-                        <span>${item.name}</span>
-                        <span class="badge badge-ice">${item.category}</span>
+                        <span>${calc.name}</span>
+                        <span class="badge badge-ice">${pickText(item.category, lang)}</span>
                       </div>
-                      <div class="item-note">${item.note}</div>
+                      <div class="item-note">${pickText(item.note, lang)}</div>
                       ${
                         this.state.showFormulas
                           ? `
                         <div class="formula-line formula-text">
-                          <div><span class="tag-4s">4S算式：</span>${calc.formula4s} = <strong>${formatYuan(calc.total4s)}</strong></div>
-                          <div><span class="tag-shop">修理厂：</span>${calc.formulaShop} = <strong>${formatYuan(calc.totalShop)}</strong></div>
+                          <div><span class="tag-4s">${m.formula4sTag}</span>${calc.formula4s} = <strong>${this.fm(calc.total4s)}</strong></div>
+                          <div><span class="tag-shop">${m.formulaShopTag}</span>${calc.formulaShop} = <strong>${this.fm(calc.totalShop)}</strong></div>
                         </div>
                       `
                           : ''
                       }
                     </td>
-                    <td style="white-space:nowrap;font-size:0.8rem;color:var(--ink-secondary);">${item.intervalText}</td>
+                    <td style="white-space:nowrap;font-size:0.8rem;color:var(--ink-secondary);">${pickText(item.intervalText, lang)}</td>
                     <td class="num-col price-cell">
-                      <span class="price-main price-dealer num">${formatYuan(calc.total4s)}</span>
-                      <span class="price-sub num">件¥${calc.part4s} / 工¥${calc.labor4s}</span>
+                      <span class="price-main price-dealer num">${this.fm(calc.total4s)}</span>
+                      <span class="price-sub num">${m.partsShort}${this.fm(calc.part4s)} / ${m.laborShort}${this.fm(calc.labor4s)}</span>
                     </td>
                     <td class="num-col price-cell">
-                      <span class="price-main price-shop num">${formatYuan(calc.totalShop)}</span>
-                      <span class="price-sub num">件¥${calc.partShop} / 工¥${calc.laborShop}</span>
+                      <span class="price-main price-shop num">${this.fm(calc.totalShop)}</span>
+                      <span class="price-sub num">${m.partsShort}${this.fm(calc.partShop)} / ${m.laborShort}${this.fm(calc.laborShop)}</span>
                     </td>
                     <td class="num-col price-cell">
-                      <span class="savings-tag num">省 ¥${calc.savings}</span>
+                      <span class="savings-tag num">${m.saveBadge(this.fm(calc.savings))}</span>
                     </td>
                   </tr>
                 `
@@ -668,11 +775,7 @@ export class VehicleCostApp {
     container.querySelectorAll('.preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.state.maintPreset = btn.dataset.preset;
-        this.state.selectedMaintIds = getRecommendedMaintenanceIds(
-          vehicle,
-          this.state.maintPreset,
-          this.state.maintMileage
-        );
+        this.state.selectedMaintIds = getRecommendedMaintenanceIds(vehicle, this.state.maintPreset, this.state.maintMileage);
         this.syncMaintenanceToCart(false);
         this.renderActiveModule();
         this.renderSummaryPanel();
@@ -683,11 +786,7 @@ export class VehicleCostApp {
       btn.addEventListener('click', () => {
         this.state.maintPreset = 'mileage';
         this.state.maintMileage = Number(btn.dataset.km);
-        this.state.selectedMaintIds = getRecommendedMaintenanceIds(
-          vehicle,
-          'mileage',
-          this.state.maintMileage
-        );
+        this.state.selectedMaintIds = getRecommendedMaintenanceIds(vehicle, 'mileage', this.state.maintMileage);
         this.syncMaintenanceToCart(false);
         this.renderActiveModule();
         this.renderSummaryPanel();
@@ -698,9 +797,7 @@ export class VehicleCostApp {
       chk.addEventListener('change', () => {
         const id = chk.dataset.maintId;
         if (chk.checked) {
-          if (!this.state.selectedMaintIds.includes(id)) {
-            this.state.selectedMaintIds.push(id);
-          }
+          if (!this.state.selectedMaintIds.includes(id)) this.state.selectedMaintIds.push(id);
         } else {
           this.state.selectedMaintIds = this.state.selectedMaintIds.filter((x) => x !== id);
         }
@@ -710,33 +807,36 @@ export class VehicleCostApp {
       });
     });
 
-    document.getElementById('btn-sync-maint').addEventListener('click', () => {
-      this.syncMaintenanceToCart(true);
-    });
+    document.getElementById('btn-sync-maint').addEventListener('click', () => this.syncMaintenanceToCart(true));
   }
 
   // ===== 模块二：故障 / 事故零部件更换 =====
   renderPartsModule(container) {
     const vehicle = this.getVehicle();
+    const { lang, currency, cityTierId } = this.state;
+    const pText = this.t.parts;
     const q = this.state.partSearch.toLowerCase();
 
     const filteredParts = FAULT_PARTS.filter((part) => {
       if (!part.powertrains.includes(vehicle.powertrain)) return false;
       if (this.state.partCategory !== 'all' && part.category !== this.state.partCategory) return false;
       if (!q) return true;
-      return part.name.toLowerCase().includes(q) || part.note.toLowerCase().includes(q);
+      return (
+        part.name.zh.toLowerCase().includes(q) ||
+        part.name.en.toLowerCase().includes(q) ||
+        part.note.zh.toLowerCase().includes(q) ||
+        part.note.en.toLowerCase().includes(q)
+      );
     });
 
-    const inCartPartIds = new Set(
-      this.state.cart.filter((c) => c.type === 'part').map((c) => c.refId)
-    );
+    const inCartPartIds = new Set(this.state.cart.filter((c) => c.type === 'part').map((c) => c.refId));
 
     container.innerHTML = `
       <section class="module-card">
         <div class="module-header">
           <div>
-            <h2>故障维修与事故零部件换件计算</h2>
-            <p>涵盖换轮胎/轮毂、刹车片盘、电瓶、大灯保险杠、风挡雷达与三电部件；点击「加入总单」即可组合累加。</p>
+            <h2>${pText.heading}</h2>
+            <p>${pText.desc}</p>
           </div>
         </div>
 
@@ -745,11 +845,7 @@ export class VehicleCostApp {
             <div class="powertrain-filters">
               ${PART_CATEGORIES.map(
                 (cat) => `
-                <button
-                  type="button"
-                  class="filter-chip ${this.state.partCategory === cat.id ? 'active' : ''}"
-                  data-part-cat="${cat.id}"
-                >${cat.label}</button>
+                <button type="button" class="filter-chip ${this.state.partCategory === cat.id ? 'active' : ''}" data-part-cat="${cat.id}">${pickText(cat.label, lang)}</button>
               `
               ).join('')}
             </div>
@@ -759,35 +855,27 @@ export class VehicleCostApp {
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
               </svg>
-              <input
-                type="search"
-                id="part-search-input"
-                class="text-input"
-                placeholder="搜轮胎、大灯、电池..."
-                value="${this.escapeHtml(this.state.partSearch)}"
-              />
+              <input type="search" id="part-search-input" class="text-input" placeholder="${pText.searchPlaceholder}" value="${this.escapeHtml(this.state.partSearch)}" />
             </div>
           </div>
 
           <div class="tire-options-bar">
-            <strong>轮胎核算规格：</strong>
+            <strong>${pText.tireSpecTitle}</strong>
             <label>
-              轮毂寸数
+              ${pText.tireSizeLabel}
               <select class="inline-select" id="tire-size-select">
                 ${[16, 17, 18, 19, 20, 21]
                   .map(
-                    (s) =>
-                      `<option value="${s}" ${Number(this.state.tireSize) === s ? 'selected' : ''}>${s}寸${s === vehicle.tireSize ? '（原厂默认）' : ''}</option>`
+                    (s) => `<option value="${s}" ${Number(this.state.tireSize) === s ? 'selected' : ''}>${s}${this.t.inchUnit}${s === vehicle.tireSize ? pText.tireSizeDefault : ''}</option>`
                   )
                   .join('')}
               </select>
             </label>
             <label>
-              修理厂/网购胎档次
+              ${pText.tireGradeLabel}
               <select class="inline-select" id="tire-grade-select">
                 ${TIRE_GRADES.map(
-                  (g) =>
-                    `<option value="${g.id}" ${this.state.tireGrade === g.id ? 'selected' : ''}>${g.label}（${g.desc}）</option>`
+                  (g) => `<option value="${g.id}" ${this.state.tireGrade === g.id ? 'selected' : ''}>${pickText(g.label, lang)} (${pickText(g.desc, lang)})</option>`
                 ).join('')}
               </select>
             </label>
@@ -797,42 +885,44 @@ export class VehicleCostApp {
             <table class="cost-table">
               <thead>
                 <tr>
-                  <th>零部件与计算过程</th>
-                  <th style="width:104px;">数量</th>
-                  <th class="num-col">4S店原厂预估</th>
-                  <th class="num-col">修理厂预估</th>
-                  <th class="num-col" style="width:108px;">操作</th>
+                  <th>${pText.colItem}</th>
+                  <th style="width:108px;">${pText.colQty}</th>
+                  <th class="num-col">${pText.colDealer}</th>
+                  <th class="num-col">${pText.colShop}</th>
+                  <th class="num-col" style="width:108px;">${pText.colAction}</th>
                 </tr>
               </thead>
               <tbody>
                 ${
                   filteredParts.length === 0
-                    ? `<tr><td colspan="5" class="summary-empty">未找到匹配零部件，请切换分类或清空搜索关键词。</td></tr>`
+                    ? `<tr><td colspan="5" class="summary-empty">${pText.noMatch}</td></tr>`
                     : filteredParts
                         .map((part) => {
                           const qty = this.state.partQuantities[part.id] || 1;
-                          const calc = calculateFaultPart(part, vehicle, this.state.cityTierId, {
+                          const calc = calculateFaultPart(part, vehicle, cityTierId, {
                             qty,
                             tireGrade: this.state.tireGrade,
                             tireSize: this.state.tireSize,
-                            paintType: this.state.paintType
+                            paintType: this.state.paintType,
+                            lang,
+                            currency
                           });
                           const added = inCartPartIds.has(part.id);
                           return `
                             <tr class="${added ? 'row-selected' : ''}">
                               <td class="item-name-cell">
                                 <div class="item-title">
-                                  <span>${part.name}</span>
+                                  <span>${calc.name}</span>
                                   ${calc.detailTag ? `<span class="badge badge-dealer">${calc.detailTag}</span>` : ''}
-                                  ${part.id === 'lidar_sensor' && vehicle.hasLidar ? `<span class="badge badge-alert">本车常见配置</span>` : ''}
+                                  ${part.id === 'lidar_sensor' && vehicle.hasLidar ? `<span class="badge badge-alert">${pText.lidarBadge}</span>` : ''}
                                 </div>
-                                <div class="item-note">${part.note}</div>
+                                <div class="item-note">${pickText(part.note, lang)}</div>
                                 ${
                                   this.state.showFormulas
                                     ? `
                                   <div class="formula-line formula-text">
-                                    <div><span class="tag-4s">4S算式：</span>${calc.formula4s} = <strong>${formatYuan(calc.total4s)}</strong></div>
-                                    <div><span class="tag-shop">修理厂：</span>${calc.formulaShop} = <strong>${formatYuan(calc.totalShop)}</strong></div>
+                                    <div><span class="tag-4s">${this.t.maint.formula4sTag}</span>${calc.formula4s} = <strong>${this.fm(calc.total4s)}</strong></div>
+                                    <div><span class="tag-shop">${this.t.maint.formulaShopTag}</span>${calc.formulaShop} = <strong>${this.fm(calc.totalShop)}</strong></div>
                                   </div>
                                 `
                                     : ''
@@ -840,25 +930,23 @@ export class VehicleCostApp {
                               </td>
                               <td>
                                 <div class="qty-stepper">
-                                  <button type="button" class="qty-btn" data-qty-dec="${part.id}" aria-label="减少数量">−</button>
-                                  <span class="qty-val num">${qty}${part.unitLabel}</span>
-                                  <button type="button" class="qty-btn" data-qty-inc="${part.id}" aria-label="增加数量">+</button>
+                                  <button type="button" class="qty-btn" data-qty-dec="${part.id}">−</button>
+                                  <span class="qty-val num">${qty}${calc.unitLabel}</span>
+                                  <button type="button" class="qty-btn" data-qty-inc="${part.id}">+</button>
                                 </div>
                               </td>
                               <td class="num-col price-cell">
-                                <span class="price-main price-dealer num">${formatYuan(calc.total4s)}</span>
-                                <span class="price-sub num">省 ${calc.savingsPct}% 可选修理厂</span>
+                                <span class="price-main price-dealer num">${this.fm(calc.total4s)}</span>
+                                <span class="price-sub num">${pText.saveHint(calc.savingsPct)}</span>
                               </td>
                               <td class="num-col price-cell">
-                                <span class="price-main price-shop num">${formatYuan(calc.totalShop)}</span>
-                                <span class="price-sub num">差价 ¥${calc.savings}</span>
+                                <span class="price-main price-shop num">${this.fm(calc.totalShop)}</span>
+                                <span class="price-sub num">${pText.diffHint(this.fm(calc.savings))}</span>
                               </td>
                               <td class="num-col">
-                                <button
-                                  type="button"
-                                  class="btn btn-sm ${added ? 'btn-shop' : 'btn-primary'}"
-                                  data-toggle-part="${part.id}"
-                                >${added ? '已加入 ✓' : '+ 加入总单'}</button>
+                                <button type="button" class="btn btn-sm ${added ? 'btn-shop' : 'btn-primary'}" data-toggle-part="${part.id}">
+                                  ${added ? pText.addedBtn : pText.addBtn}
+                                </button>
                               </td>
                             </tr>
                           `;
@@ -929,68 +1017,71 @@ export class VehicleCostApp {
     });
 
     container.querySelectorAll('[data-toggle-part]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.togglePartInCart(btn.dataset.togglePart);
-      });
+      btn.addEventListener('click', () => this.togglePartInCart(btn.dataset.togglePart));
     });
   }
 
   // ===== 模块三：漆面剐蹭与钣金修复 =====
   renderPaintModule(container) {
     const vehicle = this.getVehicle();
+    const { lang, currency, cityTierId } = this.state;
+    const ptText = this.t.paint;
+
     const calc = calculatePaintRepair({
       selectedPanelIds: this.state.selectedPaintPanels,
       severityId: this.state.paintSeverity,
       paintTypeId: this.state.paintType,
       vehicle,
-      cityTierId: this.state.cityTierId
+      cityTierId,
+      lang,
+      currency
     });
 
     container.innerHTML = `
       <section class="module-card">
         <div class="module-header">
           <div>
-            <h2>漆面剐蹭、划痕与钣金修复费用计算</h2>
-            <p>直接在左侧车身图点选剐蹭部位，按损伤程度和车漆类型自动按「面数」透明核算 4S店与修理厂报价。</p>
+            <h2>${ptText.heading}</h2>
+            <p>${ptText.desc}</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-sync-paint">
-            将已选 ${calc.panelCount} 个部位加入右侧总单
+            ${ptText.syncBtn(calc.panelCount)}
           </button>
         </div>
 
         <div class="module-body">
           <div class="paint-workspace">
             <div class="car-map-box">
-              <div class="car-map-hint">点击车身部位选择 / 取消受损面（已选 <strong>${calc.panelCount}</strong> 处）</div>
-              <div id="car-svg-host">${renderCarSvg(this.state.selectedPaintPanels)}</div>
+              <div class="car-map-hint">${ptText.mapHint(calc.panelCount)}</div>
+              <div id="car-svg-host">${renderCarSvg(this.state.selectedPaintPanels, lang)}</div>
               <div class="panel-chips-grid">
                 ${BODY_PANELS.map((p) => {
                   const sel = this.state.selectedPaintPanels.includes(p.id);
-                  return `<button type="button" class="panel-chip ${sel ? 'selected' : ''}" data-panel-chip="${p.id}">${p.short}</button>`;
+                  return `<button type="button" class="panel-chip ${sel ? 'selected' : ''}" data-panel-chip="${p.id}">${pickText(p.short, lang)}</button>`;
                 }).join('')}
               </div>
             </div>
 
             <div>
               <div style="margin-bottom:14px;">
-                <div style="font-size:0.84rem;font-weight:700;margin-bottom:8px;">1. 选择划痕与凹陷损伤程度</div>
+                <div style="font-size:0.84rem;font-weight:700;margin-bottom:8px;">${ptText.stepSeverity}</div>
                 <div class="severity-cards">
                   ${SCRATCH_SEVERITIES.map(
-                    (s) => `
-                    <button type="button" class="severity-card ${this.state.paintSeverity === s.id ? 'active' : ''}" data-sev="${s.id}">
-                      <span class="severity-title">${s.label}</span>
-                      <span class="severity-desc">${s.desc}</span>
+                    (sev) => `
+                    <button type="button" class="severity-card ${this.state.paintSeverity === sev.id ? 'active' : ''}" data-sev="${sev.id}">
+                      <span class="severity-title">${pickText(sev.label, lang)}</span>
+                      <span class="severity-desc">${pickText(sev.desc, lang)}</span>
                     </button>
                   `
                   ).join('')}
                 </div>
                 <div class="field-hint" style="background:var(--alert-bg);color:var(--alert-ink);padding:8px 11px;border-radius:6px;">
-                  <strong>省钱建议：</strong>${calc.severity.tip}
+                  <strong>${ptText.tipPrefix}</strong>${pickText(calc.severity.tip, lang)}
                 </div>
               </div>
 
               <div style="margin-bottom:16px;">
-                <div style="font-size:0.84rem;font-weight:700;margin-bottom:8px;">2. 确认车身车漆工艺类型</div>
+                <div style="font-size:0.84rem;font-weight:700;margin-bottom:8px;">${ptText.stepPaintType}</div>
                 <div class="powertrain-filters">
                   ${PAINT_TYPES.map(
                     (pt) => `
@@ -998,8 +1089,8 @@ export class VehicleCostApp {
                       type="button"
                       class="filter-chip ${this.state.paintType === pt.id ? 'active' : ''}"
                       data-paint-type="${pt.id}"
-                      title="${pt.desc}"
-                    >${pt.label} (×${pt.factor})</button>
+                      title="${pickText(pt.desc, lang)}"
+                    >${pickText(pt.label, lang)} (×${pt.factor})</button>
                   `
                   ).join('')}
                 </div>
@@ -1007,34 +1098,34 @@ export class VehicleCostApp {
 
               <div class="module-kpi-strip">
                 <div class="kpi-box kpi-dealer">
-                  <div class="kpi-label"><span>4S店原厂钣喷</span></div>
-                  <div class="kpi-value num">${formatYuan(calc.total4s)}</div>
-                  <div class="kpi-sub">折合 ${calc.totalPanelsWeight} 标准面</div>
+                  <div class="kpi-label"><span>${ptText.kpiDealer}</span></div>
+                  <div class="kpi-value num">${this.fm(calc.total4s)}</div>
+                  <div class="kpi-sub">${ptText.kpiDealerSub(calc.totalPanelsWeight)}</div>
                 </div>
                 <div class="kpi-box kpi-shop">
-                  <div class="kpi-label"><span>专业钣喷修理厂</span></div>
-                  <div class="kpi-value num">${formatYuan(calc.totalShop)}</div>
-                  <div class="kpi-sub">同工艺烤漆房</div>
+                  <div class="kpi-label"><span>${ptText.kpiShop}</span></div>
+                  <div class="kpi-value num">${this.fm(calc.totalShop)}</div>
+                  <div class="kpi-sub">${ptText.kpiShopSub}</div>
                 </div>
                 <div class="kpi-box">
-                  <div class="kpi-label"><span>修理厂可节省</span></div>
-                  <div class="kpi-value num" style="color:var(--shop-ink)">${formatYuan(calc.savings)}</div>
-                  <div class="kpi-sub">节省比例约 <strong>${calc.savingsPct}%</strong></div>
+                  <div class="kpi-label"><span>${ptText.kpiSave}</span></div>
+                  <div class="kpi-value num" style="color:var(--shop-ink)">${this.fm(calc.savings)}</div>
+                  <div class="kpi-sub">${ptText.kpiSaveSub(calc.savingsPct)}</div>
                 </div>
               </div>
 
               ${
                 calc.items.length === 0
-                  ? `<div class="summary-empty">请在左侧车身图点击至少一个剐蹭部位开始计算。</div>`
+                  ? `<div class="summary-empty">${ptText.emptyHint}</div>`
                   : `
                 <div class="cost-table-wrap">
                   <table class="cost-table">
                     <thead>
                       <tr>
-                        <th>受损部位与算式明细</th>
-                        <th class="num-col">面数</th>
-                        <th class="num-col">4S店</th>
-                        <th class="num-col">修理厂</th>
+                        <th>${ptText.colPanel}</th>
+                        <th class="num-col">${ptText.colWeight}</th>
+                        <th class="num-col">${ptText.colDealer}</th>
+                        <th class="num-col">${ptText.colShop}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1048,16 +1139,16 @@ export class VehicleCostApp {
                               this.state.showFormulas
                                 ? `
                               <div class="formula-line formula-text">
-                                <div><span class="tag-4s">4S：</span>${it.formula4s}</div>
-                                <div><span class="tag-shop">修理厂：</span>${it.formulaShop}</div>
+                                <div><span class="tag-4s">${ptText.tag4s}</span>${it.formula4s}</div>
+                                <div><span class="tag-shop">${ptText.tagShop}</span>${it.formulaShop}</div>
                               </div>
                             `
                                 : ''
                             }
                           </td>
-                          <td class="num-col num" style="white-space:nowrap;">${it.panelWeight}面</td>
-                          <td class="num-col price-main price-dealer num">${formatYuan(it.total4s)}</td>
-                          <td class="num-col price-main price-shop num">${formatYuan(it.totalShop)}</td>
+                          <td class="num-col num" style="white-space:nowrap;">${it.panelWeight}${ptText.panelUnit}</td>
+                          <td class="num-col price-main price-dealer num">${this.fm(it.total4s)}</td>
+                          <td class="num-col price-main price-shop num">${this.fm(it.totalShop)}</td>
                         </tr>
                       `
                         )
@@ -1085,34 +1176,31 @@ export class VehicleCostApp {
     container.querySelectorAll('#car-svg-host [data-panel-id]').forEach((g) => {
       g.addEventListener('click', () => togglePanel(g.dataset.panelId));
     });
-
     container.querySelectorAll('[data-panel-chip]').forEach((chip) => {
       chip.addEventListener('click', () => togglePanel(chip.dataset.panelChip));
     });
-
     container.querySelectorAll('[data-sev]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.state.paintSeverity = btn.dataset.sev;
         this.renderActiveModule();
       });
     });
-
     container.querySelectorAll('[data-paint-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.state.paintType = btn.dataset.paintType;
         this.renderActiveModule();
       });
     });
-
-    document.getElementById('btn-sync-paint').addEventListener('click', () => {
-      this.syncPaintToCart();
-    });
+    document.getElementById('btn-sync-paint').addEventListener('click', () => this.syncPaintToCart());
   }
 
   // ===== 模块四：出险后保费增长与「自费 vs 出险」决策器 =====
   renderInsuranceModule(container) {
     const vehicle = this.getVehicle();
+    const { lang, currency } = this.state;
+    const curSym = (CURRENCIES[currency] || CURRENCIES.CNY).symbol;
     const ins = this.state.insurance;
+    const insText = this.t.insurance;
     const cartTotals = this.computeCartTotals();
 
     const result = calculateInsuranceImpact({
@@ -1123,76 +1211,74 @@ export class VehicleCostApp {
       involveThirdPartyJqx: ins.involveThirdPartyJqx,
       hasSevereInjury: ins.hasSevereInjury,
       seats: vehicle.seats,
-      autonomyPenaltyPct: ins.autonomyPenaltyPct
+      autonomyPenaltyPct: ins.autonomyPenaltyPct,
+      lang,
+      currency
     });
 
     const maxYearSum = Math.max(...result.years.map((y) => Math.max(y.sumA, y.sumB)), 1);
+    const displayRepair = convertFromCny(ins.repairCost, currency);
+    const displayPrem = convertFromCny(ins.currentCommercialPremium, currency);
+    const stepVal = currency === 'USD' ? 20 : 100;
 
     container.innerHTML = `
       <section class="module-card">
         <div class="module-header">
           <div>
-            <h2>出险后保费涨幅 & 「自费 vs 出险」3年总账决策器</h2>
-            <p>基于车险综合改革后 NCD（无赔款优待系数）与交强险浮动规则，算清未来 3 年累计多交保费与盈亏临界线。</p>
+            <h2>${insText.heading}</h2>
+            <p>${insText.desc}</p>
           </div>
-          <button type="button" class="btn btn-sm" id="btn-reset-ins-base">
-            按当前车型重置参考保费
-          </button>
+          <button type="button" class="btn btn-sm" id="btn-reset-ins-base">${insText.resetBtn}</button>
         </div>
 
         <div class="module-body">
           <div class="insurance-form-grid">
             <div class="form-field">
               <label for="ins-repair-cost">
-                <span>本次预估维修 / 赔偿总金额</span>
-                <span class="field-hint">决定是否值得报保险</span>
+                <span>${insText.repairLabel}</span>
+                <span class="field-hint">${insText.repairHint}</span>
               </label>
               <div class="input-with-prefix">
-                <span class="input-prefix">¥</span>
-                <input type="number" min="0" step="100" id="ins-repair-cost" class="text-input num" value="${ins.repairCost}" />
+                <span class="input-prefix">${curSym}</span>
+                <input type="number" min="0" step="${stepVal}" id="ins-repair-cost" class="text-input num" value="${displayRepair}" />
               </div>
               <div class="quick-sync-row">
                 ${
                   cartTotals.total4s > 0
-                    ? `<button type="button" class="btn btn-xs" id="fill-4s-cost">填入总单4S价 (${formatYuan(cartTotals.total4s)})</button>
-                       <button type="button" class="btn btn-xs btn-shop" id="fill-shop-cost">填入总单修理厂价 (${formatYuan(cartTotals.totalShop)})</button>`
-                    : `<span class="field-hint">提示：在左侧添加换件或喷漆后可一键填入维修额</span>`
+                    ? `<button type="button" class="btn btn-xs" id="fill-4s-cost">${insText.fill4sBtn(this.fm(cartTotals.total4s))}</button>
+                       <button type="button" class="btn btn-xs btn-shop" id="fill-shop-cost">${insText.fillShopBtn(this.fm(cartTotals.totalShop))}</button>`
+                    : `<span class="field-hint">${insText.fillEmptyHint}</span>`
                 }
               </div>
             </div>
 
             <div class="form-field">
               <label for="ins-comm-prem">
-                <span>去年 / 本年实缴商业险保费</span>
-                <span class="field-hint">不含交强险与车船税</span>
+                <span>${insText.premLabel}</span>
+                <span class="field-hint">${insText.premHint}</span>
               </label>
               <div class="input-with-prefix">
-                <span class="input-prefix">¥</span>
-                <input type="number" min="500" step="100" id="ins-comm-prem" class="text-input num" value="${ins.currentCommercialPremium}" />
+                <span class="input-prefix">${curSym}</span>
+                <input type="number" min="50" step="${stepVal}" id="ins-comm-prem" class="text-input num" value="${displayPrem}" />
               </div>
-              <span class="field-hint">已按 ${vehicle.fullName}（${POWERTRAIN_META[vehicle.powertrain].shortLabel}）自动预估，可按保单实际金额修改</span>
+              <span class="field-hint">${insText.premAutoHint(getVehicleDisplayName(vehicle, lang), pickText(POWERTRAIN_META[vehicle.powertrain].shortLabel, lang))}</span>
             </div>
 
             <div class="form-field">
-              <label for="ins-history">
-                <span>本次事故前的历史未出险记录</span>
-              </label>
+              <label for="ins-history"><span>${insText.historyLabel}</span></label>
               <select id="ins-history" class="text-input">
                 ${NCD_HISTORY_OPTIONS.map(
-                  (h) =>
-                    `<option value="${h.id}" ${ins.historyId === h.id ? 'selected' : ''}>${h.label}（当前 NCD = ${h.currentNcd}）</option>`
+                  (h) => `<option value="${h.id}" ${ins.historyId === h.id ? 'selected' : ''}>${pickText(h.label, lang)} (NCD = ${h.currentNcd})</option>`
                 ).join('')}
               </select>
             </div>
 
             <div class="form-field">
-              <label for="ins-prior-claims">
-                <span>本保单年度此前已出险次数</span>
-              </label>
+              <label for="ins-prior-claims"><span>${insText.priorClaimsLabel}</span></label>
               <select id="ins-prior-claims" class="text-input">
-                <option value="0" ${Number(ins.priorClaimsThisYear) === 0 ? 'selected' : ''}>0 次（本次将是本年第 1 次出险）</option>
-                <option value="1" ${Number(ins.priorClaimsThisYear) === 1 ? 'selected' : ''}>已出险 1 次（本次将是第 2 次，保费大涨）</option>
-                <option value="2" ${Number(ins.priorClaimsThisYear) === 2 ? 'selected' : ''}>已出险 2 次（本次将是第 3 次，高风险）</option>
+                <option value="0" ${Number(ins.priorClaimsThisYear) === 0 ? 'selected' : ''}>${insText.priorOpt0}</option>
+                <option value="1" ${Number(ins.priorClaimsThisYear) === 1 ? 'selected' : ''}>${insText.priorOpt1}</option>
+                <option value="2" ${Number(ins.priorClaimsThisYear) === 2 ? 'selected' : ''}>${insText.priorOpt2}</option>
               </select>
             </div>
           </div>
@@ -1200,31 +1286,29 @@ export class VehicleCostApp {
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="ins-jqx-3rd" ${ins.involveThirdPartyJqx ? 'checked' : ''} />
-              涉及第三方车损/财损（需动用交强险）
+              ${insText.chk3rdParty}
             </label>
             <label class="checkbox-label">
               <input type="checkbox" id="ins-severe" ${ins.hasSevereInjury ? 'checked' : ''} />
-              涉及第三方人伤/死亡伤残责任（交强险次年 +30%）
+              ${insText.chkSevere}
             </label>
             <label class="checkbox-label" style="margin-left:auto;">
-              次年自主定价系数收紧：
+              ${insText.autonomyLabel}
               <select id="ins-autonomy" class="inline-select">
                 ${[0, 5, 10, 15, 20]
                   .map(
-                    (pct) =>
-                      `<option value="${pct}" ${Number(ins.autonomyPenaltyPct) === pct ? 'selected' : ''}>+${pct}%${pct === 5 ? '（油车常见）' : pct === 10 ? '（新能源常见）' : ''}</option>`
+                    (pct) => `<option value="${pct}" ${Number(ins.autonomyPenaltyPct) === pct ? 'selected' : ''}>+${pct}%${pct === 5 ? insText.autonomyIce : pct === 10 ? insText.autonomyEv : ''}</option>`
                   )
                   .join('')}
               </select>
             </label>
           </div>
 
-          <!-- 决策结论大卡片 -->
           <div class="verdict-banner verdict-${result.verdict}">
             <div class="verdict-header">
               <div class="verdict-title">${result.verdictTitle}</div>
               <span class="badge ${result.verdict === 'self_pay' ? 'badge-shop' : result.verdict === 'claim' ? 'badge-dealer' : 'badge-alert'}">
-                盈亏临界维修线：${formatYuan(result.breakEvenAmount)}
+                ${insText.breakEvenBadge(this.fm(result.breakEvenAmount))}
               </span>
             </div>
             <p class="verdict-desc">${result.verdictDesc}</p>
@@ -1232,32 +1316,31 @@ export class VehicleCostApp {
 
           <div class="module-kpi-strip">
             <div class="kpi-box">
-              <div class="kpi-label"><span>明年（第1年）直接多交</span></div>
-              <div class="kpi-value num" style="color:var(--alert-ink)">+${formatYuan(result.year1Extra)}</div>
+              <div class="kpi-label"><span>${insText.kpiYear1}</span></div>
+              <div class="kpi-value num" style="color:var(--alert-ink)">+${this.fm(result.year1Extra)}</div>
               <div class="kpi-sub">NCD ${result.years[0].ncdA} → ${result.years[0].ncdB}</div>
             </div>
             <div class="kpi-box kpi-dealer">
-              <div class="kpi-label"><span>未来 3 年累计多交保费</span></div>
-              <div class="kpi-value num">+${formatYuan(result.total3YearExtra)}</div>
-              <div class="kpi-sub">商业险 +¥${result.total3YearCommDiff} · 交强险 +¥${result.total3YearJqxDiff}</div>
+              <div class="kpi-label"><span>${insText.kpi3Yr}</span></div>
+              <div class="kpi-value num">+${this.fm(result.total3YearExtra)}</div>
+              <div class="kpi-sub">${insText.kpi3YrSub(this.fm(result.total3YearCommDiff), this.fm(result.total3YearJqxDiff))}</div>
             </div>
             <div class="kpi-box kpi-shop">
-              <div class="kpi-label"><span>${result.netBenefitOfClaim >= 0 ? '走保险净减损' : '自费净节省'}</span></div>
-              <div class="kpi-value num">${formatYuan(Math.abs(result.netBenefitOfClaim))}</div>
-              <div class="kpi-sub">对比维修费 ${formatYuan(result.repairCost)} 与 3年涨幅</div>
+              <div class="kpi-label"><span>${result.netBenefitOfClaim >= 0 ? insText.kpiNetClaim : insText.kpiNetSelf}</span></div>
+              <div class="kpi-value num">${this.fm(Math.abs(result.netBenefitOfClaim))}</div>
+              <div class="kpi-sub">${insText.kpiNetSub(this.fm(result.repairCost))}</div>
             </div>
           </div>
 
-          <!-- 未来3年明细表 -->
           <div class="cost-table-wrap">
             <table class="cost-table">
               <thead>
                 <tr>
-                  <th>保单年度</th>
-                  <th>商业险 NCD 变化</th>
-                  <th class="num-col">方案A：自费不出险</th>
-                  <th class="num-col">方案B：本次出险</th>
-                  <th class="num-col">当年多交</th>
+                  <th>${insText.colYear}</th>
+                  <th>${insText.colNcd}</th>
+                  <th class="num-col">${insText.colPlanA}</th>
+                  <th class="num-col">${insText.colPlanB}</th>
+                  <th class="num-col">${insText.colDiff}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1269,29 +1352,29 @@ export class VehicleCostApp {
                       <strong>${y.label}</strong>
                       <div class="bar-compare">
                         <div class="bar-row">
-                          <span style="width:32px;color:var(--shop-ink)">自费</span>
+                          <span style="width:36px;color:var(--shop-ink)">${insText.barSelf}</span>
                           <div class="bar-track"><div class="bar-fill-shop" style="width:${Math.round((y.sumA / maxYearSum) * 100)}%"></div></div>
                         </div>
                         <div class="bar-row">
-                          <span style="width:32px;color:var(--alert-ink)">出险</span>
+                          <span style="width:36px;color:var(--alert-ink)">${insText.barClaim}</span>
                           <div class="bar-track"><div class="bar-fill-alert" style="width:${Math.round((y.sumB / maxYearSum) * 100)}%"></div></div>
                         </div>
                       </div>
                     </td>
                     <td class="num" style="font-size:0.8125rem;">
-                      <div>商业险：${y.ncdA} → <strong style="color:var(--alert-ink)">${y.ncdB}</strong></div>
-                      <div class="field-hint">交强险：${y.jqxFactorA} → ${y.jqxFactorB}</div>
+                      <div>${insText.commLabel}${y.ncdA} → <strong style="color:var(--alert-ink)">${y.ncdB}</strong></div>
+                      <div class="field-hint">${insText.jqxLabel}${y.jqxFactorA} → ${y.jqxFactorB}</div>
                     </td>
                     <td class="num-col price-cell">
-                      <span class="price-main price-shop num">${formatYuan(y.sumA)}</span>
-                      <span class="price-sub num">商¥${y.commA} + 交¥${y.jqxA}</span>
+                      <span class="price-main price-shop num">${this.fm(y.sumA)}</span>
+                      <span class="price-sub num">${insText.commShort}${this.fm(y.commA)} + ${insText.jqxShort}${this.fm(y.jqxA)}</span>
                     </td>
                     <td class="num-col price-cell">
-                      <span class="price-main price-dealer num">${formatYuan(y.sumB)}</span>
-                      <span class="price-sub num">商¥${y.commB} + 交¥${y.jqxB}</span>
+                      <span class="price-main price-dealer num">${this.fm(y.sumB)}</span>
+                      <span class="price-sub num">${insText.commShort}${this.fm(y.commB)} + ${insText.jqxShort}${this.fm(y.jqxB)}</span>
                     </td>
                     <td class="num-col price-cell">
-                      <span class="price-main num" style="color:${y.diff > 0 ? 'var(--alert-ink)' : 'var(--ink-muted)'}">+${formatYuan(y.diff)}</span>
+                      <span class="price-main num" style="color:${y.diff > 0 ? 'var(--alert-ink)' : 'var(--ink-muted)'}">+${this.fm(y.diff)}</span>
                     </td>
                   </tr>
                 `
@@ -1302,7 +1385,7 @@ export class VehicleCostApp {
           </div>
 
           <div class="formula-steps-box">
-            <h3>透明计算推导过程（每一步都看得清）</h3>
+            <h3>${insText.stepsHeading}</h3>
             ${result.steps
               .map(
                 (st) => `
@@ -1327,8 +1410,8 @@ export class VehicleCostApp {
       });
     };
 
-    bindInsInput('ins-repair-cost', 'repairCost', (t) => Math.max(0, Number(t.value) || 0));
-    bindInsInput('ins-comm-prem', 'currentCommercialPremium', (t) => Math.max(500, Number(t.value) || 3000));
+    bindInsInput('ins-repair-cost', 'repairCost', (t) => Math.max(0, convertToCny(Number(t.value) || 0, currency)));
+    bindInsInput('ins-comm-prem', 'currentCommercialPremium', (t) => Math.max(500, convertToCny(Number(t.value) || 3000, currency)));
     bindInsInput('ins-history', 'historyId', (t) => t.value);
     bindInsInput('ins-prior-claims', 'priorClaimsThisYear', (t) => Number(t.value) || 0);
     bindInsInput('ins-jqx-3rd', 'involveThirdPartyJqx', (t) => t.checked);
@@ -1340,7 +1423,7 @@ export class VehicleCostApp {
       this.state.insurance.currentCommercialPremium = prem.currentCommercial;
       this.state.insurance.autonomyPenaltyPct = prem.defaultAutonomyPenaltyPct;
       this.renderActiveModule();
-      this.showToast(`已重置为 ${vehicle.fullName} 参考保费 ${formatYuan(prem.currentCommercial)}`);
+      this.showToast(this.t.toasts.resetIns(getVehicleDisplayName(vehicle, lang), this.fm(prem.currentCommercial)));
     });
 
     const fill4s = document.getElementById('fill-4s-cost');
@@ -1361,19 +1444,21 @@ export class VehicleCostApp {
 
   // ===== 模块五：油车 vs 混动 vs 纯电 3年/6万公里全周期对比 =====
   renderCompareModule(container) {
-    const data = calculateIceVsEvComparison(this.state.compareBracket, this.state.cityTierId);
+    const { lang, currency, cityTierId } = this.state;
+    const cText = this.t.compare;
+    const data = calculateIceVsEvComparison(this.state.compareBracket, cityTierId, lang, currency);
 
     container.innerHTML = `
       <section class="module-card">
         <div class="module-header">
           <div>
-            <h2>同价位 油车 vs 混动/增程 vs 纯电 · 3年 / 6万公里维保对比</h2>
-            <p>直观对比 6 次定期大小保养（4S店 & 修理厂）、常规易损件（4条胎+刹车片）与 3 年车险综合支出。</p>
+            <h2>${cText.heading}</h2>
+            <p>${cText.desc}</p>
           </div>
           <div class="powertrain-filters">
-            <button type="button" class="filter-chip ${this.state.compareBracket === '12w' ? 'active' : ''}" data-bracket="12w">10~15万级</button>
-            <button type="button" class="filter-chip ${this.state.compareBracket === '20w' ? 'active' : ''}" data-bracket="20w">20~25万级</button>
-            <button type="button" class="filter-chip ${this.state.compareBracket === '35w' ? 'active' : ''}" data-bracket="35w">30~40万级</button>
+            <button type="button" class="filter-chip ${this.state.compareBracket === '12w' ? 'active' : ''}" data-bracket="12w">${cText.b12}</button>
+            <button type="button" class="filter-chip ${this.state.compareBracket === '20w' ? 'active' : ''}" data-bracket="20w">${cText.b20}</button>
+            <button type="button" class="filter-chip ${this.state.compareBracket === '35w' ? 'active' : ''}" data-bracket="35w">${cText.b35}</button>
           </div>
         </div>
 
@@ -1386,41 +1471,41 @@ export class VehicleCostApp {
                   <article class="compare-card">
                     <div class="compare-card-head">
                       <div>
-                        <div class="compare-card-title">${r.vehicle.fullName}</div>
-                        <div class="field-hint">参考价 ${r.vehicle.priceWan}万 · ${r.vehicle.tireSize}寸轮毂</div>
+                        <div class="compare-card-title">${getVehicleDisplayName(r.vehicle, lang)}</div>
+                        <div class="field-hint">${formatPriceTag(r.vehicle.priceWan, lang, currency)} · ${r.vehicle.tireSize}${this.t.inchUnit}</div>
                       </div>
-                      <span class="badge ${pt.badgeClass}">${pt.label}</span>
+                      <span class="badge ${pt.badgeClass}">${pickText(pt.shortLabel, lang)}</span>
                     </div>
 
                     <div>
                       <div class="compare-metric-row">
-                        <span>6万公里保养（全4S店）</span>
-                        <strong class="price-dealer num">${formatYuan(r.maint4sTotal)}</strong>
+                        <span>${cText.mMaint4s}</span>
+                        <strong class="price-dealer num">${this.fm(r.maint4sTotal)}</strong>
                       </div>
                       <div class="compare-metric-row">
-                        <span>6万公里保养（修理厂）</span>
-                        <strong class="price-shop num">${formatYuan(r.maintShopTotal)}</strong>
+                        <span>${cText.mMaintShop}</span>
+                        <strong class="price-shop num">${this.fm(r.maintShopTotal)}</strong>
                       </div>
                       <div class="compare-metric-row">
-                        <span>常规易损（4条胎${r.wearBrakes > 0 ? '+前刹车片' : '·省刹车片'}）</span>
-                        <strong class="num">${formatYuan(r.wearTotal)}</strong>
+                        <span>${r.wearBrakes > 0 ? cText.mWearIce : cText.mWearEv}</span>
+                        <strong class="num">${this.fm(r.wearTotal)}</strong>
                       </div>
                       <div class="compare-metric-row">
-                        <span>3年车险参考（无出险）</span>
-                        <strong class="num">${formatYuan(r.insurance3Yr)}</strong>
+                        <span>${cText.mIns}</span>
+                        <strong class="num">${this.fm(r.insurance3Yr)}</strong>
                       </div>
                       <div class="compare-metric-row" style="border-top:1px solid var(--border-default);margin-top:4px;padding-top:8px;">
-                        <strong>3年维保+保险合计(4S)</strong>
-                        <strong class="num" style="font-size:1.05rem;color:var(--dealer-ink)">${formatYuan(r.grand4s)}</strong>
+                        <strong>${cText.mGrand4s}</strong>
+                        <strong class="num" style="font-size:1.05rem;color:var(--dealer-ink)">${this.fm(r.grand4s)}</strong>
                       </div>
                       <div class="compare-metric-row">
-                        <strong>3年维保+保险合计(修理厂)</strong>
-                        <strong class="num" style="font-size:1.05rem;color:var(--shop-ink)">${formatYuan(r.grandShop)}</strong>
+                        <strong>${cText.mGrandShop}</strong>
+                        <strong class="num" style="font-size:1.05rem;color:var(--shop-ink)">${this.fm(r.grandShop)}</strong>
                       </div>
                     </div>
 
                     <button type="button" class="btn btn-sm" data-switch-vehicle="${r.vehicle.id}">
-                      切换到此车型详细测算 →
+                      ${cText.switchBtn}
                     </button>
                   </article>
                 `;
@@ -1429,19 +1514,17 @@ export class VehicleCostApp {
           </div>
 
           <div class="formula-steps-box" style="margin-top:18px;">
-            <h3>油车与新能源维保核心规律总结</h3>
-            <div class="formula-step-item">
-              <div class="formula-step-title">1. 常规保养：纯电最省，混动居中，豪华油车最贵</div>
-              <div class="formula-step-math">纯电车免换机油、机滤、火花塞与变速箱油，6万公里常规保养费通常仅为同级燃油车的 25%~40%。</div>
-            </div>
-            <div class="formula-step-item">
-              <div class="formula-step-title">2. 易损与保险：新能源轮胎与保费略高，刹车片极省</div>
-              <div class="formula-step-math">新能源车因自重大、轮胎寸数大且车险零整比高，3年保费与换胎成本普遍高于同价位油车；但强动能回收使刹车片寿命往往翻倍。</div>
-            </div>
-            <div class="formula-step-item">
-              <div class="formula-step-title">3. 4S店 vs 修理厂：豪华车差价最大，出保后去专修店可省一半</div>
-              <div class="formula-step-math">常规易损件（轮胎、电瓶、滤芯、喷漆）在专业修理厂或连锁养车店性价比极高；涉及三电质保定保、智驾雷达标定建议优先官方售后。</div>
-            </div>
+            <h3>${cText.takeawayTitle}</h3>
+            ${cText.takeaways
+              .map(
+                (tk) => `
+              <div class="formula-step-item">
+                <div class="formula-step-title">${tk.t}</div>
+                <div class="formula-step-math">${tk.d}</div>
+              </div>
+            `
+              )
+              .join('')}
           </div>
         </div>
       </section>
@@ -1465,25 +1548,30 @@ export class VehicleCostApp {
   // ===== 右侧实时费用汇总单 =====
   renderSummaryPanel() {
     const totals = this.computeCartTotals();
+    const s = this.t.summary;
 
-    document.getElementById('summary-count-label').textContent = `已加入 ${totals.resolved.length} 项`;
-    document.getElementById('summary-total-4s').textContent = formatYuan(totals.total4s);
-    document.getElementById('summary-total-shop').textContent = formatYuan(totals.totalShop);
-    document.getElementById('summary-total-savings').textContent = `${formatYuan(totals.savings)} (${totals.savingsPct}%)`;
+    document.getElementById('summary-heading').textContent = s.heading;
+    document.getElementById('summary-count-label').textContent = s.countLabel(totals.resolved.length);
+    document.getElementById('clear-cart-btn').textContent = s.clearBtn;
+    document.getElementById('summary-dealer-label').textContent = s.dealerLabel;
+    document.getElementById('summary-shop-label').textContent = s.shopLabel;
+    document.getElementById('summary-savings-label').textContent = s.savingsLabel;
+    document.getElementById('sync-to-insurance-btn').textContent = s.syncInsBtn;
+    document.getElementById('copy-quote-btn').textContent = s.copyBtn;
+    document.getElementById('print-quote-btn').textContent = s.printBtn;
+    document.getElementById('scroll-to-summary-btn').textContent = s.mobViewBtn;
 
-    // 移动端底栏
-    document.getElementById('mob-4s').textContent = formatYuan(totals.total4s);
-    document.getElementById('mob-shop').textContent = formatYuan(totals.totalShop);
-    document.getElementById('mob-count').textContent = `已选 ${totals.resolved.length} 项 · 可省 ${formatYuan(totals.savings)}`;
+    document.getElementById('summary-total-4s').textContent = this.fm(totals.total4s);
+    document.getElementById('summary-total-shop').textContent = this.fm(totals.totalShop);
+    document.getElementById('summary-total-savings').textContent = `${this.fm(totals.savings)} (${totals.savingsPct}%)`;
+
+    document.getElementById('mob-4s').textContent = this.fm(totals.total4s);
+    document.getElementById('mob-shop').textContent = this.fm(totals.totalShop);
+    document.getElementById('mob-count').textContent = s.mobSummary(totals.resolved.length, this.fm(totals.savings));
 
     const listEl = document.getElementById('summary-list');
     if (totals.resolved.length === 0) {
-      listEl.innerHTML = `
-        <div class="summary-empty">
-          当前清单为空。<br />
-          在左侧勾选保养项、添加故障换件或点选车身漆面，即可在此自动生成 4S店 vs 修理厂透明总报价单。
-        </div>
-      `;
+      listEl.innerHTML = `<div class="summary-empty">${s.emptyHtml}</div>`;
       return;
     }
 
@@ -1496,15 +1584,15 @@ export class VehicleCostApp {
               <div class="summary-item-name">${item.title}</div>
               <div class="summary-item-cat">${item.categoryLabel}</div>
             </div>
-            <button type="button" class="btn-remove-item" data-remove-uid="${item.uid}" title="移出清单" aria-label="移出${item.title}">✕</button>
+            <button type="button" class="btn-remove-item" data-remove-uid="${item.uid}" title="${s.removeTitle}" aria-label="${s.removeTitle}">✕</button>
           </div>
           <div class="summary-item-prices num">
-            <span class="price-dealer">4S：<strong>${formatYuan(item.total4s)}</strong></span>
-            <span class="price-shop">修理厂：<strong>${formatYuan(item.totalShop)}</strong></span>
+            <span class="price-dealer">${s.dealerPrefix}<strong>${this.fm(item.total4s)}</strong></span>
+            <span class="price-shop">${s.shopPrefix}<strong>${this.fm(item.totalShop)}</strong></span>
           </div>
           ${
             this.state.showFormulas
-              ? `<div class="field-hint formula-text" style="margin-top:4px;font-size:0.71rem;">4S: ${item.formula4s}</div>`
+              ? `<div class="field-hint formula-text" style="margin-top:4px;font-size:0.71rem;">${s.dealerPrefix}${item.formula4s}</div>`
               : ''
           }
         </div>
@@ -1513,20 +1601,49 @@ export class VehicleCostApp {
       .join('');
 
     listEl.querySelectorAll('[data-remove-uid]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.removeCartEntry(btn.dataset.removeUid);
-      });
+      btn.addEventListener('click', () => this.removeCartEntry(btn.dataset.removeUid));
     });
+  }
+
+  renderFaqAndFooter() {
+    const faqHost = document.getElementById('seo-faq-section');
+    if (faqHost) {
+      const faq = this.t.faq;
+      faqHost.innerHTML = `
+        <div class="faq-card">
+          <h2>${faq.heading}</h2>
+          <div class="faq-grid">
+            ${faq.items
+              .map(
+                (item) => `
+              <details class="faq-item" open>
+                <summary>${item.q}</summary>
+                <p>${item.a}</p>
+              </details>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    const fLeft = document.getElementById('footer-left');
+    const fRight = document.getElementById('footer-right');
+    if (fLeft) fLeft.textContent = this.t.footerLeft;
+    if (fRight) fRight.textContent = this.t.footerRight;
   }
 
   preparePrintHeader() {
     const v = this.getVehicle();
+    const { lang } = this.state;
     const city = getCityTier(this.state.cityTierId);
-    const now = new Date().toLocaleDateString('zh-CN');
+    const now = new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'zh-CN');
+    const s = this.t.summary;
     document.getElementById('print-only-header').innerHTML = `
-      <h2 style="font-size:18px;margin-bottom:4px;">车算通 · 车辆保养维修费用预估明细单</h2>
+      <h2 style="font-size:18px;margin-bottom:4px;">${s.printHeading}</h2>
       <p style="font-size:12px;color:#4B5563;">
-        车型：${v.fullName}（${POWERTRAIN_META[v.powertrain].label}） | 城市档次：${city.label} | 生成日期：${now}
+        ${s.printMeta(getVehicleDisplayName(v, lang), pickText(POWERTRAIN_META[v.powertrain].label, lang), pickText(city.label, lang), now)}
       </p>
     `;
   }
@@ -1534,40 +1651,40 @@ export class VehicleCostApp {
   async copyQuoteText() {
     const totals = this.computeCartTotals();
     if (totals.resolved.length === 0) {
-      this.showToast('当前清单为空，暂无可复制的报价内容');
+      this.showToast(this.t.toasts.copyEmpty);
       return;
     }
     const v = this.getVehicle();
+    const { lang } = this.state;
     const city = getCityTier(this.state.cityTierId);
+    const s = this.t.summary;
 
     const lines = [
-      `【车算通 · 汽车保养维修费用预估单】`,
-      `车型：${v.fullName}（${POWERTRAIN_META[v.powertrain].label}）`,
-      `地区档次：${city.label}（${city.sub}）`,
+      `【${s.printHeading}】`,
+      `${s.printMeta(getVehicleDisplayName(v, lang), pickText(POWERTRAIN_META[v.powertrain].label, lang), pickText(city.label, lang), new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'zh-CN'))}`,
       `----------------------------------------`,
       ...totals.resolved.map(
         (it, idx) =>
-          `${idx + 1}. [${it.categoryLabel}] ${it.title}\n   4S店：${formatYuan(it.total4s)} | 修理厂：${formatYuan(it.totalShop)}`
+          `${idx + 1}. [${it.categoryLabel}] ${it.title}\n   ${s.dealerPrefix}${this.fm(it.total4s)} | ${s.shopPrefix}${this.fm(it.totalShop)}`
       ),
       `----------------------------------------`,
-      `4S店预估合计：${formatYuan(totals.total4s)}`,
-      `修理厂预估合计：${formatYuan(totals.totalShop)}`,
-      `选择修理厂预计可省：${formatYuan(totals.savings)}（约 ${totals.savingsPct}%）`
+      `${s.dealerLabel}: ${this.fm(totals.total4s)}`,
+      `${s.shopLabel}: ${this.fm(totals.totalShop)}`,
+      `${s.savingsLabel}: ${this.fm(totals.savings)} (${totals.savingsPct}%)`
     ];
     const text = lines.join('\n');
 
     try {
       await navigator.clipboard.writeText(text);
-      this.showToast('已复制清晰文字报价单到剪贴板');
+      this.showToast(this.t.toasts.copied);
     } catch {
-      // Fallback copy
       const ta = document.createElement('textarea');
       ta.value = text;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
       ta.remove();
-      this.showToast('已复制文字报价单到剪贴板');
+      this.showToast(this.t.toasts.copied);
     }
   }
 

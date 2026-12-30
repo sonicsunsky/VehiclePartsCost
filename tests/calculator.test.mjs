@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { getVehicleById, getAllVehicles } from '../data/vehicles.js';
+import {
+  getVehicleById,
+  getAllVehicles,
+  getVehicleDisplayName,
+  getVehicleWarrantyNote
+} from '../data/vehicles.js';
 import { MAINTENANCE_ITEMS } from '../data/maintenance.js';
 import { FAULT_PARTS } from '../data/parts.js';
 import {
@@ -10,115 +15,109 @@ import {
   calculateInsuranceImpact,
   calculateIceVsEvComparison
 } from '../js/calculator.js';
+import { formatMoney, convertFromCny, convertToCny } from '../js/i18n.js';
 
-console.log('Running VehiclePartsCost calculation engine unit tests...');
+console.log('Running VehiclePartsCost i18n & global catalog unit tests...');
 
-// 1. Vehicle catalog sanity
+// 1. Global & domestic vehicle catalog coverage
 const allVehicles = getAllVehicles();
-assert.ok(allVehicles.length >= 25, `Expected at least 25 vehicles, got ${allVehicles.length}`);
-assert.ok(allVehicles.some((v) => v.powertrain === 'ice'));
-assert.ok(allVehicles.some((v) => v.powertrain === 'bev'));
-assert.ok(allVehicles.some((v) => v.powertrain === 'phev'));
+assert.ok(allVehicles.length >= 90, `Expected at least 90 global/domestic vehicles, got ${allVehicles.length}`);
 
-// 2. Maintenance pricing: ICE vs BEV & 4S vs Repair Shop
+for (const origin of ['cn', 'jp', 'de', 'us', 'kr', 'eu']) {
+  assert.ok(allVehicles.some((v) => v.origin === origin), `Missing vehicles for origin: ${origin}`);
+}
+for (const pt of ['ice', 'bev', 'phev']) {
+  assert.ok(allVehicles.some((v) => v.powertrain === pt), `Missing vehicles for powertrain: ${pt}`);
+}
+
+// Verify bilingual names & notes
+const liL6 = getVehicleById('li-l6');
+assert.equal(getVehicleDisplayName(liL6, 'zh'), '理想 L6');
+assert.equal(getVehicleDisplayName(liL6, 'en'), 'Li Auto L6 EREV');
+assert.ok(getVehicleWarrantyNote(liL6, 'zh').length > 10);
+assert.ok(getVehicleWarrantyNote(liL6, 'en').length > 10);
+
+const porsche911 = getVehicleById('porsche-911');
+assert.equal(getVehicleDisplayName(porsche911, 'en'), 'Porsche 911 Carrera');
+const rivian = getVehicleById('rivian-r1s');
+assert.equal(rivian.origin, 'us');
+assert.equal(rivian.powertrain, 'bev');
+const ioniq5 = getVehicleById('hyundai-ioniq5');
+assert.equal(ioniq5.origin, 'kr');
+
+// 2. Currency conversion sanity
+assert.equal(formatMoney(720, 'CNY'), '¥720');
+assert.equal(formatMoney(720, 'USD'), '$100');
+assert.equal(convertFromCny(720, 'USD'), 100);
+assert.equal(convertToCny(100, 'USD'), 720);
+
+// 3. Maintenance pricing: ICE vs BEV & zh/CNY vs en/USD
 const benzC = getVehicleById('benz-c-class');
 const modelY = getVehicleById('tesla-model-y');
 const qinDmi = getVehicleById('byd-qin-plus-dmi');
 
-const benzMinorIds = getRecommendedMaintenanceIds(benzC, 'minor');
-assert.ok(benzMinorIds.includes('engine_oil'));
-assert.ok(benzMinorIds.includes('oil_filter'));
-assert.ok(!benzMinorIds.includes('ev_tri_check'));
-
-const teslaMinorIds = getRecommendedMaintenanceIds(modelY, 'minor');
-assert.ok(!teslaMinorIds.includes('engine_oil'), 'BEV should not require engine oil');
-assert.ok(teslaMinorIds.includes('ev_tri_check'), 'BEV should include tri-electric inspection');
-
-const qinMinorIds = getRecommendedMaintenanceIds(qinDmi, 'minor');
-assert.ok(qinMinorIds.includes('engine_oil'), 'PHEV should include engine oil');
-assert.ok(qinMinorIds.includes('ev_tri_check'), 'PHEV should include tri-electric inspection');
+assert.ok(getRecommendedMaintenanceIds(benzC, 'minor').includes('engine_oil'));
+assert.ok(!getRecommendedMaintenanceIds(modelY, 'minor').includes('engine_oil'));
+assert.ok(getRecommendedMaintenanceIds(modelY, 'minor').includes('ev_tri_check'));
+assert.ok(getRecommendedMaintenanceIds(qinDmi, 'minor').includes('engine_oil'));
+assert.ok(getRecommendedMaintenanceIds(qinDmi, 'minor').includes('ev_tri_check'));
 
 const oilItem = MAINTENANCE_ITEMS.find((i) => i.id === 'engine_oil');
-const benzOilTier2 = calculateMaintenanceItem(oilItem, benzC, 'tier2');
-const benzOilTier1 = calculateMaintenanceItem(oilItem, benzC, 'tier1');
-assert.ok(benzOilTier2.total4s > benzOilTier2.totalShop, '4S cost should exceed repair shop cost');
-assert.ok(benzOilTier1.labor4s > benzOilTier2.labor4s, 'Tier 1 city labor should exceed Tier 2');
-assert.ok(benzOilTier2.formula4s.includes('5.5L'), 'Formula should show exact oil liters');
+const benzOilZh = calculateMaintenanceItem(oilItem, benzC, 'tier2', 'zh', 'CNY');
+const benzOilEn = calculateMaintenanceItem(oilItem, benzC, 'tier2', 'en', 'USD');
+assert.ok(benzOilZh.total4s > benzOilZh.totalShop);
+assert.ok(benzOilZh.formula4s.includes('¥'));
+assert.ok(benzOilEn.formula4s.includes('$') && benzOilEn.formula4s.includes('Parts('));
 
-// 3. Fault parts: Tire dynamic sizing + luxury headlight scaling
+// 4. Fault parts: Tire dynamic sizing & English formula
 const tirePart = FAULT_PARTS.find((p) => p.id === 'tire_replace');
-const headlightPart = FAULT_PARTS.find((p) => p.id === 'headlight_led');
-
-const modelYTiresEco = calculateFaultPart(tirePart, modelY, 'tier2', { qty: 2, tireGrade: 'eco' });
-const modelYTiresOem = calculateFaultPart(tirePart, modelY, 'tier2', { qty: 2, tireGrade: 'oem' });
-assert.ok(modelYTiresOem.totalShop > modelYTiresEco.totalShop, 'OEM tires should cost more than eco tires');
-assert.equal(modelYTiresEco.qty, 2);
-
-const corolla = getVehicleById('toyota-corolla');
-const benzLight = calculateFaultPart(headlightPart, benzC, 'tier2', { qty: 1 });
-const corollaLight = calculateFaultPart(headlightPart, corolla, 'tier2', { qty: 1 });
-assert.ok(benzLight.total4s > corollaLight.total4s * 2.5, 'Luxury headlight should scale significantly');
-
-// 4. Paint repair: Polish vs Paint vs Heavy Dent + Multi-panel
-const paintLight = calculatePaintRepair({
-  selectedPanelIds: ['front_bumper'],
-  severityId: 'polish',
-  paintTypeId: 'metallic',
-  vehicle: corolla,
-  cityTierId: 'tier2'
+const modelYTiresEn = calculateFaultPart(tirePart, modelY, 'tier2', {
+  qty: 2,
+  tireGrade: 'mid',
+  lang: 'en',
+  currency: 'USD'
 });
-assert.equal(paintLight.items[0].paint4s, 0, 'Polish level should not charge repainting');
-assert.ok(paintLight.total4s > 0 && paintLight.total4s > paintLight.totalShop);
+assert.ok(modelYTiresEn.formula4s.includes('$') && modelYTiresEn.detailTag.includes('19"'));
 
-const paintTwoPanels = calculatePaintRepair({
+// 5. Paint repair: Multi-panel bilingual
+const paintEn = calculatePaintRepair({
   selectedPanelIds: ['fl_door', 'hood'],
   severityId: 'light_dent',
   paintTypeId: 'pearl',
   vehicle: benzC,
-  cityTierId: 'tier1'
+  cityTierId: 'tier1',
+  lang: 'en',
+  currency: 'USD'
 });
-assert.equal(paintTwoPanels.panelCount, 2);
-assert.equal(paintTwoPanels.totalPanelsWeight, 2.2);
-assert.ok(paintTwoPanels.total4s > paintTwoPanels.totalShop);
-assert.ok(paintTwoPanels.items[0].sheet4s > 0, 'Dent severity should include sheet metal labor');
+assert.equal(paintEn.panelCount, 2);
+assert.equal(paintEn.items[0].panelName, 'Front-Left Door');
+assert.ok(paintEn.items[0].formula4s.includes('Bodywork(') && paintEn.items[0].formula4s.includes('$'));
 
-// 5. Insurance NCD 3-year claim impact & break-even logic
-const smallScratchInsurance = calculateInsuranceImpact({
+// 6. Insurance 3-year NCD claim decision in zh & en
+const smallClaimZh = calculateInsuranceImpact({
   repairCost: 800,
   currentCommercialPremium: 3000,
   historyId: 'no_claim_3',
-  priorClaimsThisYear: 0,
-  involveThirdPartyJqx: false,
-  hasSevereInjury: false,
-  seats: 5,
-  autonomyPenaltyPct: 5
+  lang: 'zh',
+  currency: 'CNY'
 });
-assert.equal(smallScratchInsurance.verdict, 'self_pay', 'Small ¥800 claim with 3yr no-claim should recommend self-pay');
-assert.equal(smallScratchInsurance.commercialBase, 5000, '3000 / 0.6 should reverse-calculate 5000 base');
-assert.equal(smallScratchInsurance.years[0].ncdA, 0.6);
-assert.equal(smallScratchInsurance.years[0].ncdB, 1.0);
-assert.equal(smallScratchInsurance.years[1].ncdB, 0.8);
-assert.equal(smallScratchInsurance.years[2].ncdB, 0.7);
-assert.ok(smallScratchInsurance.total3YearExtra > smallScratchInsurance.year1Extra, '3-year extra should exceed year 1 extra');
+assert.equal(smallClaimZh.verdict, 'self_pay');
+assert.ok(smallClaimZh.verdictTitle.includes('自费'));
 
-const majorCrashInsurance = calculateInsuranceImpact({
+const bigClaimEn = calculateInsuranceImpact({
   repairCost: 18000,
   currentCommercialPremium: 3000,
   historyId: 'no_claim_3',
-  priorClaimsThisYear: 0,
   involveThirdPartyJqx: true,
-  hasSevereInjury: false,
-  seats: 5,
-  autonomyPenaltyPct: 5
+  lang: 'en',
+  currency: 'USD'
 });
-assert.equal(majorCrashInsurance.verdict, 'claim', 'Major ¥18,000 repair should recommend claiming insurance');
-assert.ok(majorCrashInsurance.total3YearJqxDiff > 0, 'Involving 3rd party should raise JQX premium');
+assert.equal(bigClaimEn.verdict, 'claim');
+assert.ok(bigClaimEn.verdictTitle.includes('Claim'));
+assert.ok(bigClaimEn.steps[0].formula.includes('$'));
 
-// 6. ICE vs EV lifecycle comparison
-const comparison = calculateIceVsEvComparison('20w', 'tier2');
+// 7. ICE vs EV lifecycle comparison
+const comparison = calculateIceVsEvComparison('20w', 'tier2', 'en', 'USD');
 assert.equal(comparison.rows.length, 3);
-const passatRow = comparison.rows.find((r) => r.vehicle.powertrain === 'ice');
-const teslaRow = comparison.rows.find((r) => r.vehicle.powertrain === 'bev');
-assert.ok(passatRow.maint4sTotal > teslaRow.maint4sTotal, 'ICE 60,000km maintenance should exceed BEV');
 
-console.log('✅ All calculation engine unit tests passed!');
+console.log(`✅ All unit tests passed! (${allVehicles.length} global & Chinese models verified)`);

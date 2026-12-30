@@ -3,11 +3,47 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>车算通 · 油车与新能源保养、换件、钣喷与出险费用计算器（4S店 vs 修理厂）</title>
+  <title>车算通 · 国内外油车与新能源保养、换件、钣喷与出险费用计算器（4S店 vs 修理厂）</title>
   <meta
     name="description"
-    content="透明对比不同品牌燃油车、纯电与混动增程车型在4S店与修理厂的定期小保养/大保养、换轮胎轮毂与故障换件、漆面剐蹭钣金修复及出险后3年保费增长决策费用计算工具。"
+    content="透明对比国内外120款主流燃油车、纯电与混动车型在4S店与独立修理厂的定期小保养/大保养、换轮胎轮毂与故障换件、漆面剐蹭钣金修复及出险后3年保费增长决策费用。Compare 120 global & Chinese ICE/EV dealership vs. independent shop maintenance, parts, paint & insurance claim costs."
   />
+  <meta
+    name="keywords"
+    content="汽车保养费用计算器,油车新能源保养对比,4S店修理厂差价,换轮胎轮毂费用,车漆划痕喷漆价格,出险保费涨多少,自费还是走保险,car maintenance cost calculator,EV vs ICE service cost,dealership vs independent mechanic,paint scratch repair cost,insurance claim calculator"
+  />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#1E3A5F" />
+
+  <!-- Canonical & Multilingual Hreflang SEO -->
+  <link rel="canonical" href="https://vehicle-parts-cost.cloud.run/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://vehicle-parts-cost.cloud.run/?lang=zh" />
+  <link rel="alternate" hreflang="en" href="https://vehicle-parts-cost.cloud.run/?lang=en" />
+  <link rel="alternate" hreflang="x-default" href="https://vehicle-parts-cost.cloud.run/" />
+
+  <!-- Open Graph / Social Sharing -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="车算通 · AutoCost Calc" />
+  <meta property="og:url" content="https://vehicle-parts-cost.cloud.run/" />
+  <meta property="og:title" content="车算通 · 国内外油车与新能源保养、换件、钣喷与出险费用计算器" />
+  <meta
+    property="og:description"
+    content="覆盖国内外120款主流燃油/纯电/混动车型，透明对比4S店与修理厂小保养、大保养、换轮胎轮毂、漆面划痕钣喷及出险3年保费涨幅决策。"
+  />
+  <meta property="og:image" content="https://vehicle-parts-cost.cloud.run/og-image.svg" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:locale:alternate" content="en_US" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="AutoCost Calc · Global ICE & EV Maintenance, Parts, Paint & Insurance Cost Calculator" />
+  <meta
+    name="twitter:description"
+    content="Transparent dealership vs. independent shop calculator for 120 global & Chinese gas, hybrid & EV models."
+  />
+  <meta name="twitter:image" content="https://vehicle-parts-cost.cloud.run/og-image.svg" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
   <link
     rel="icon"
     type="image/svg+xml"
@@ -22,6 +58,67 @@
   <link rel="stylesheet" href="./styles/tokens.css" />
   <link rel="stylesheet" href="./styles/base.css" />
   <link rel="stylesheet" href="./styles/components.css" />
+
+  <!-- JSON-LD Structured Data for Rich Search Results -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "车算通 · 汽车保养维修与出险费用计算器",
+        "alternateName": "AutoCost Calc — Vehicle Maintenance, Repair, Paint & Insurance Cost Calculator",
+        "url": "https://vehicle-parts-cost.cloud.run/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "All",
+        "inLanguage": ["zh-CN", "en"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "Compare transparent dealership (4S) vs. independent repair shop costs across 120 global & Chinese ICE, EV, and hybrid models for routine maintenance, tire & rim replacement, paint scratch bodywork, and 3-year insurance claim impact.",
+        "featureList": [
+          "120 global & Chinese ICE, BEV, and Hybrid/PHEV models",
+          "Authorized dealership (4S) vs. independent repair shop cost formulas",
+          "Interactive top-down SVG car body paint & scratch estimator",
+          "3-year insurance NCD claim vs. cash break-even decision calculator",
+          "Bilingual Chinese/English UI and CNY/USD currency switching"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "4S店和独立修理厂的保养与维修差价有多大？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "主流家用合资与国产车在修理厂保养或喷漆通常可节省 35%～50%；奔驰、宝马、奥迪、保时捷等豪华品牌出保后在专修厂通常可省 45%～65%。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does EV maintenance differ from gas (ICE) and hybrid vehicles?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Battery EVs eliminate engine oil, oil filters, spark plugs, and multi-speed transmission fluid, cutting 60,000 km scheduled maintenance by 60%–75% compared to comparable gas cars."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "发生漆面剐蹭或小碰撞，多少钱以内自费比走保险更划算？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "出险会打断连续未出险的 NCD 优惠阶梯并导致未来 3 年累计多交保费。一般家用车当维修费低于 3 年累计保费涨幅时，在修理厂自费更省钱。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <header class="site-header">
@@ -36,23 +133,23 @@
           </svg>
         </div>
         <div class="brand-titles">
-          <h1>车算通 · 汽车保养维修与出险费用计算器</h1>
-          <p>覆盖主流燃油 / 纯电 / 混动增程车型 · 4S店与修理厂透明公式对比</p>
+          <h1 id="brand-h1">车算通 · 汽车保养维修与出险费用计算器</h1>
+          <p id="brand-sub">覆盖国内外主流燃油 / 纯电 / 混动增程车型 · 4S店与修理厂透明公式对比</p>
         </div>
       </div>
 
       <div class="header-controls">
-        <div class="city-segment" id="city-tier-selector" role="group" aria-label="城市消费档次"></div>
-        <button type="button" class="btn btn-sm" id="toggle-formulas-btn" title="显示或隐藏每项费用的详细计算公式">
-          显示详细算式：开
-        </button>
+        <div class="city-segment" id="lang-switcher" role="group" aria-label="Language Switcher"></div>
+        <div class="city-segment" id="currency-switcher" role="group" aria-label="Currency Switcher"></div>
+        <div class="city-segment" id="city-tier-selector" role="group" aria-label="City Tier"></div>
+        <button type="button" class="btn btn-sm" id="toggle-formulas-btn">详细算式：开</button>
       </div>
     </div>
   </header>
 
   <main class="app-container main-content">
     <!-- 车辆档案选择面板 -->
-    <section class="vehicle-selector-panel" aria-label="选择车型">
+    <section class="vehicle-selector-panel" aria-label="Vehicle Selector">
       <div class="vehicle-bar-top">
         <div class="selected-vehicle-headline">
           <span class="selected-vehicle-name" id="selected-vehicle-name">加载中...</span>
@@ -75,11 +172,16 @@
               type="search"
               id="vehicle-search-input"
               class="text-input"
-              placeholder="搜索品牌或车型，如 奔驰、比亚迪、Model Y、凯美瑞..."
+              placeholder="搜索中英文品牌或车型，如 比亚迪、Tesla、宝马、RAV4、Porsche..."
               autocomplete="off"
             />
           </div>
-          <div class="powertrain-filters" id="powertrain-filter-bar" role="group" aria-label="动力类型筛选"></div>
+          <div class="powertrain-filters" id="powertrain-filter-bar" role="group" aria-label="Powertrain Filter"></div>
+        </div>
+
+        <div class="origin-row">
+          <div class="powertrain-filters" id="origin-filter-bar" role="group" aria-label="Origin Region Filter"></div>
+          <span class="match-count-pill num" id="vehicle-match-count"></span>
         </div>
 
         <div class="vehicle-grid" id="vehicle-grid"></div>
@@ -91,7 +193,7 @@
     <!-- 主工作区：左侧计算器 + 右侧常驻总费用清单 -->
     <div class="workspace-grid">
       <div class="workspace-main">
-        <nav class="tabs-bar" id="scenario-tabs" aria-label="计算场景切换">
+        <nav class="tabs-bar" id="scenario-tabs" aria-label="Calculator Tabs">
           <button type="button" class="tab-btn active" data-tab="maintenance" id="tab-maintenance">
             <span>定期保养</span>
             <span class="tab-btn-sub">小保 / 大保 / 按里程</span>
@@ -118,12 +220,12 @@
       </div>
 
       <!-- 右侧：实时汇总费用清单 -->
-      <aside class="summary-panel" id="summary-panel" aria-label="费用汇总清单">
+      <aside class="summary-panel" id="summary-panel" aria-label="Cost Estimate Summary">
         <div class="print-only-header" id="print-only-header"></div>
 
         <div class="summary-header">
           <div>
-            <h2>当前费用汇总单</h2>
+            <h2 id="summary-heading">当前费用汇总单</h2>
             <span class="field-hint" id="summary-count-label">已加入 0 项</span>
           </div>
           <button type="button" class="btn btn-ghost btn-xs" id="clear-cart-btn">清空</button>
@@ -131,17 +233,17 @@
 
         <div class="summary-totals-grid">
           <div class="summary-total-box dealer">
-            <div class="summary-total-label">4S店 / 官方售后</div>
+            <div class="summary-total-label" id="summary-dealer-label">4S店 / 官方售后</div>
             <div class="summary-total-val num" id="summary-total-4s">¥0</div>
           </div>
           <div class="summary-total-box shop">
-            <div class="summary-total-label">修理厂 / 连锁养车</div>
+            <div class="summary-total-label" id="summary-shop-label">修理厂 / 连锁养车</div>
             <div class="summary-total-val num" id="summary-total-shop">¥0</div>
           </div>
         </div>
 
         <div class="summary-savings-strip" id="summary-savings-strip">
-          <span>修理厂预计最多可省</span>
+          <span id="summary-savings-label">修理厂预计最多可省</span>
           <span class="num" id="summary-total-savings">¥0 (0%)</span>
         </div>
 
@@ -158,21 +260,38 @@
         </div>
       </aside>
     </div>
+
+    <!-- SEO 可抓取常见问题与核算说明模块 -->
+    <section class="seo-faq-section" id="seo-faq-section" aria-label="FAQ">
+      <div class="faq-card">
+        <h2>常见问题与计算说明（FAQ）</h2>
+        <div class="faq-grid">
+          <details class="faq-item" open>
+            <summary>4S店和独立修理厂/连锁养车店的保养与维修差价有多大？</summary>
+            <p>主流家用合资与国产车在修理厂保养或喷漆通常可节省 35%～50%；豪华品牌出保后在专修厂通常可省 45%～65%。</p>
+          </details>
+          <details class="faq-item" open>
+            <summary>纯电车（BEV）、混动/增程（PHEV）和燃油车（ICE）保养区别是什么？</summary>
+            <p>纯电车免换机油、机滤、火花塞与变速箱油，6万公里常规保养费仅为同级油车的 25%～40%；混动/增程车需兼顾发动机换油与三电检查。</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- 移动端底部快捷汇总栏 -->
   <div class="mobile-summary-bar" id="mobile-summary-bar">
     <div>
-      <div class="field-hint">4S <strong class="num" id="mob-4s">¥0</strong> · 修理厂 <strong class="num" id="mob-shop" style="color:var(--shop-ink)">¥0</strong></div>
-      <div class="field-hint" id="mob-count">已选 0 项</div>
+      <div class="field-hint">4S <strong class="num" id="mob-4s">¥0</strong> · Shop <strong class="num" id="mob-shop" style="color:var(--shop-ink)">¥0</strong></div>
+      <div class="field-hint" id="mob-count">0 items</div>
     </div>
     <button type="button" class="btn btn-primary btn-sm" id="scroll-to-summary-btn">查看总清单</button>
   </div>
 
   <footer class="site-footer">
     <div class="app-container footer-inner">
-      <span>车算通 · 汽车保养维修费用透明估算工具（数据基于国内主流市场均值与车险综合改革NCD阶梯模型）</span>
-      <span>注：实际报价可能因地区门店促销、原厂配件批次与具体车况拆检结果有所浮动，仅供参考对比。</span>
+      <span id="footer-left">车算通 · 全球油车与新能源保养维修及出险费用透明估算工具（支持中英双语 & 4S店/修理厂对比）</span>
+      <span id="footer-right">注：实际报价可能因地区门店促销、原厂配件批次与实车拆检结果浮动，仅供参考对比。</span>
     </div>
   </footer>
 

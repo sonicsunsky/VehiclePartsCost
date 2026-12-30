@@ -1,0 +1,17 @@
+{
+  "name": "车算通 · AutoCost Calc",
+  "short_name": "AutoCost",
+  "description": "Global & Chinese ICE/EV/Hybrid car maintenance, repair parts, paint scratch & insurance claim cost calculator (Dealership vs. Independent Shop).",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4F5F7",
+  "theme_color": "#1E3A5F",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./og-image.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
